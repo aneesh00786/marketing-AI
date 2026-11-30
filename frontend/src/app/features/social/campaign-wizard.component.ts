@@ -221,8 +221,25 @@ export class CampaignWizardComponent implements OnInit, OnDestroy {
     if (i >= 0) this.form.platforms.splice(i, 1); else this.form.platforms.push(k);
   }
   detailsValid(): boolean { return !!this.form.name.trim() && !!this.form.productId && this.form.platforms.length > 0 && (!this.form.endDate || this.form.endDate >= this.form.startDate); }
+  /** What is missing on the details step, in plain words (empty when it can be saved). */
+  detailsProblem(): string {
+    const f = this.form;
+    if (!f.name.trim()) return 'Enter a campaign name.';
+    if (!f.productId) return 'Choose a product.';
+    if (!f.platforms.length) return 'Choose at least one platform below (click Facebook, Instagram, LinkedIn or YouTube).';
+    if (f.endDate && f.endDate < f.startDate) return 'The end date must be on or after the start date.';
+    return '';
+  }
+  /** Set after a save attempt, so the missing part is highlighted. */
+  detailsTried = false;
   saveDetails(next: boolean): void {
-    if (!this.detailsValid()) { this.error = 'Add a name, choose a product and at least one platform (the end date must be after the start).'; return; }
+    if (!this.detailsValid()) {
+      this.detailsTried = true;
+      this.error = this.detailsProblem();
+      if (!this.form.platforms.length) setTimeout(() => document.querySelector('.st-platforms')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      return;
+    }
+    this.detailsTried = false;
     this.busy = 'details'; this.error = '';
     const { duration, ...fields } = this.form;
     const body: any = { ...fields, landingUrl: this.form.landingUrl || null, wizardStep: next ? 'strategy' : 'details', ...(this.confirmChange ? { confirmProductChange: true } : {}) };

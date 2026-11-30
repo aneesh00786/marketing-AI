@@ -12,7 +12,7 @@ const gen = require('./generationService');
  *   GET  /capabilities                 what can be generated on this server (no keys)
  *   GET|POST /brand-kits, PUT|DELETE /brand-kits/:id
  *   POST /estimate                     credits (and USD when configured) before starting
- *   POST /ai/post | /ai/post-field | /ai/poster | /ai/carousel | /ai/video | /ai/video-edit
+ *   POST /ai/post | /ai/post-field | /ai/poster | /ai/carousel | /ai/video | /ai/video-edit | /ai/presenter
  *   GET  /generations, /generations/:id; POST /generations/:id/retry
  *   POST /media/:id/edited             an edited image (image editor export) as a new asset
  *   POST /music                        background music (MP3) for video editing
@@ -51,7 +51,7 @@ router.put('/brand-kits/:id', requireCapability('campaigns.manage'), wrap(async 
 router.delete('/brand-kits/:id', requireCapability('campaigns.manage'), wrap(async (req, res) => res.json({ success: true, ...(await brandKits.remove(req, id(req))) })));
 
 router.post('/estimate', requireCapability('content.create'), wrap(async (req, res) => {
-  const v = z.object({ kind: z.enum(['text', 'plan', 'image', 'carousel', 'video', 'voice']), input: z.record(z.any()).optional().default({}) }).parse(req.body || {});
+  const v = z.object({ kind: z.enum(['text', 'plan', 'image', 'carousel', 'video', 'voice', 'presenter']), input: z.record(z.any()).optional().default({}) }).parse(req.body || {});
   const est = gen.estimateOf(v.kind, v.input);
   const used = await gen.creditsThisMonth(req.auth.workspaceId);
   res.json({ success: true, estimate: est, creditsUsedThisMonth: used });
@@ -67,6 +67,11 @@ ai('/ai/poster', gen.generatePoster);
 ai('/ai/carousel', gen.generateCarousel);
 ai('/ai/video', gen.generateVideo);
 ai('/ai/video-edit', gen.editVideo);
+// Presenter videos (HeyGen, the workspace's own account): presenters and voices, the script, the video.
+const presenter = require('./presenterService');
+router.get('/presenter/options', wrap(async (req, res) => res.json({ success: true, ...(await presenter.options(req)), ...(await presenter.defaults(req)) })));
+router.post('/presenter/script', requireCapability('content.create'), aiLimiter, wrap(async (req, res) => res.json({ success: true, ...(await presenter.writeScript(req, req.body)) })));
+ai('/ai/presenter', presenter.generate);
 ai('/ai/background', gen.replaceBackground);
 
 // ---- Product campaign workflow (wizard) ----

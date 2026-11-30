@@ -74,6 +74,12 @@ describe('CampaignWizardComponent (product campaigns)', () => {
     expect(comp.form.platforms).toEqual(['instagram', 'linkedin']);
     expect(comp.detailsValid()).toBeTrue();
     expect(el().textContent).toContain('Planned for LinkedIn without a connected account');
+    // Without a platform: the message says exactly that, and the platforms are highlighted.
+    comp.form.platforms = [];
+    comp.saveDetails(true);
+    fixture.detectChanges();
+    expect(comp.error).toContain('Choose at least one platform');
+    expect(el().querySelector('.st-platforms.cw-missing')).not.toBeNull();
   });
 
   it('campaign details are saved as a draft (product, platforms, the campaign\'s product images) and the strategy step opens', () => {

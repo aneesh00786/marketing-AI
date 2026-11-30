@@ -107,3 +107,28 @@
   .vs-panel, .vs-pub-preview { position: static; max-height: none; }
   .vs-form { grid-template-columns: 1fr; }
 }
+
+/* Presenter video */
+.vs-pres { gap: 14px; }
+.vs-pres-default { display: flex; gap: 14px; align-items: center; border: 1px solid var(--border); border-radius: 12px; padding: 12px; background: var(--surface-2); flex-wrap: wrap; }
+.vs-pres-default-body { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 220px; }
+.vs-avatar-btn { width: 64px; height: 64px; border-radius: 50%; overflow: hidden; border: 2px solid var(--accent); background: var(--surface-3); padding: 0; cursor: pointer; font-size: 1.6rem; flex: none; }
+.vs-avatar-btn.sm { width: 42px; height: 42px; font-size: 1.1rem; border-width: 1.5px; }
+.vs-avatar-btn img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vs-pres-script-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vs-pres-script-head .hud-input { min-width: 240px; }
+.vs-scene { display: flex; gap: 10px; border: 1px solid var(--border); border-radius: 12px; padding: 10px; background: var(--surface); }
+.vs-scene-side { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.vs-scene-n { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #fff; font-size: 0.75rem; font-weight: 700; }
+.vs-scene-body { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.vs-scene-body input[type=color] { width: 34px; height: 28px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: none; }
+.vs-pres-extras { display: flex; flex-direction: column; gap: 10px; border-top: 1px dashed var(--border); padding-top: 12px; }
+.vs-modal-backdrop { position: fixed; inset: 0; z-index: 90; background: var(--scrim, rgba(5,7,12,.6)); display: flex; align-items: center; justify-content: center; padding: 3vh 3vw; }
+.vs-modal { width: min(980px, 100%); max-height: 92vh; overflow: auto; background: var(--bg, var(--surface)); border: 1px solid var(--border-strong); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.vs-modal-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.vs-modal-head b { margin-right: auto; }
+.vs-avatar-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.vs-avatar-card { display: flex; flex-direction: column; gap: 4px; align-items: stretch; text-align: left; border: 2px solid var(--border); border-radius: 12px; background: var(--surface-2); padding: 6px; cursor: pointer; color: var(--text); font: inherit; font-size: 0.8rem; }
+.vs-avatar-card img, .vs-avatar-ph { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; background: var(--surface-3); display: grid; place-items: center; font-size: 2rem; }
+.vs-avatar-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.vs-avatar-card b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

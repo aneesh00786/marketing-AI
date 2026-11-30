@@ -148,7 +148,7 @@
             <p class="st-muted" *ngIf="!library.length">No images in the Content Library yet — upload them here.</p>
           </div>
         </div>
-        <fieldset class="st-platforms wide"><legend>Platforms</legend>
+        <fieldset class="st-platforms wide" [class.cw-missing]="detailsTried && !form.platforms.length"><legend>Platforms <span class="cw-req" *ngIf="detailsTried && !form.platforms.length">· choose at least one</span></legend>
           <button type="button" *ngFor="let p of platforms" class="cw-plat" [class.on]="form.platforms.includes(p.key)" [class.unconnected]="!connected.includes(p.key)" (click)="togglePlatform(p.key)" [attr.aria-pressed]="form.platforms.includes(p.key)"
             [title]="connected.includes(p.key) ? '' : (p.key === 'instagram' ? 'You can plan for Instagram now. To publish, connect an Instagram Business account: Connected Accounts → Meta → Set up → Also connect Instagram, then Connect' : 'You can plan for ' + p.label + ' now. To publish, connect an account in Connected Accounts')">{{ p.icon }} {{ p.label }}<small *ngIf="!connected.includes(p.key)">not connected</small></button>
         </fieldset>

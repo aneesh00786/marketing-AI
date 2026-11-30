@@ -178,6 +178,9 @@ function capabilities() {
     out[kind] = p ? { available: true, provider: p.key, label: p.label, model: p.model(), ...p.capabilities }
       : { available: false, code: 'PROVIDER_KEY_REQUIRED', reason: { image: 'To generate images, add your OpenAI or fal API key in AI & Usage → Providers.', video: 'To generate videos, add your Runway API key in AI & Usage → Providers.', voice: 'For AI voice-over, add your ElevenLabs API key in AI & Usage → Providers.' }[kind] };
   }
+  // Talking-presenter videos (HeyGen, the workspace's own account).
+  out.presenter = keyFor('heygen') ? { available: true, provider: 'heygen', label: 'HeyGen', aspects: ['9:16', '16:9', '1:1'] }
+    : { available: false, code: 'PROVIDER_KEY_REQUIRED', reason: 'For presenter videos, add your HeyGen API key in AI & Usage → Providers.' };
   out.videoEditing = require('./videoTools').available()
     ? { available: true } : { available: false, reason: 'Install FFmpeg on the server (or set FFMPEG_PATH) to trim videos, add subtitles and voice-over.' };
   return out;
@@ -197,6 +200,7 @@ function estimate(kind, { provider = null, variations = 1, durationSeconds = 5, 
   else if (kind === 'carousel') { units = Math.max(0, slides); credits = num(e.AI_CREDITS_TEXT, 1) + num(e.AI_CREDITS_IMAGE, 5) * units; }
   else if (kind === 'video') { units = Math.max(1, durationSeconds); credits = num(e.AI_CREDITS_VIDEO_SECOND, 10) * units; }
   else if (kind === 'voice') { units = 1; credits = num(e.AI_CREDITS_VOICE, 2); }
+  else if (kind === 'presenter') { units = Math.max(5, durationSeconds); credits = num(e.AI_CREDITS_PRESENTER_SECOND, 10) * units; }
   else { credits = 1; units = 1; }
   const priceKey = provider ? `AI_COST_${kind.toUpperCase()}_${provider.toUpperCase()}_USD` : null;
   const unitPrice = priceKey && e[priceKey] !== undefined && e[priceKey] !== '' ? Number(e[priceKey]) : null;

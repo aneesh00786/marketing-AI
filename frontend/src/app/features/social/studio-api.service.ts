@@ -24,11 +24,14 @@ export class StudioApiService {
   constructor(private http: HttpClient) {}
 
   capabilities(): Observable<any> { return this.http.get(`${this.base}/capabilities`); }
+  /** Presenter videos (HeyGen): presenters, voices and the brand logo; and Mark's script. */
+  presenterOptions(): Observable<any> { return this.http.get(`${this.base}/presenter/options`); }
+  presenterScript(body: { campaignId: number; language: string; scenes: number; seconds: number; tone?: string; instruction?: string }): Observable<any> { return this.http.post(`${this.base}/presenter/script`, body); }
   brandKits(): Observable<any> { return this.http.get(`${this.base}/brand-kits`); }
   saveBrandKit(id: number | null, body: any): Observable<any> { return id ? this.http.put(`${this.base}/brand-kits/${id}`, body) : this.http.post(`${this.base}/brand-kits`, body); }
   deleteBrandKit(id: number): Observable<any> { return this.http.delete(`${this.base}/brand-kits/${id}`); }
   estimate(kind: string, input: any): Observable<any> { return this.http.post(`${this.base}/estimate`, { kind, input }); }
-  generate(path: 'post' | 'post-field' | 'poster' | 'carousel' | 'video' | 'video-edit', body: any): Observable<any> { return this.http.post(`${this.base}/ai/${path}`, body); }
+  generate(path: 'post' | 'post-field' | 'poster' | 'carousel' | 'video' | 'video-edit' | 'presenter', body: any): Observable<any> { return this.http.post(`${this.base}/ai/${path}`, body); }
   plan(body: any): Observable<any> { return this.http.post(`${this.base}/planner`, body); }
   generations(filters: { kind?: string; status?: string; campaignId?: number } = {}): Observable<any> {
     const q = Object.entries(filters).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');

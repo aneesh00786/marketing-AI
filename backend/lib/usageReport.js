@@ -7,7 +7,7 @@ const { all, get } = require('../db/database');
  */
 const SERVICES = {
   ai_text: { label: 'AI writing', units: 'requests', categories: ['ai_text'], why: 'Email and post writing, lead advice, Mark the assistant, product extraction', providers: ['openai', 'gemini', 'groq', 'openrouter'] },
-  ai_media: { label: 'AI images & video', units: 'credits', categories: [], why: 'Social Studio images, carousels, videos and voice-overs', providers: ['openai', 'fal', 'runway', 'elevenlabs'] },
+  ai_media: { label: 'AI images & video', units: 'credits', categories: [], why: 'Social Studio images, carousels, videos and voice-overs', providers: ['openai', 'fal', 'runway', 'heygen', 'elevenlabs'] },
   voice_agent: { label: 'Mark voice agent', units: 'minutes', categories: ['voice_agent_minutes'], why: 'Live conversations with Mark', providers: ['elevenlabs'] },
   lead_discovery: { label: 'Lead discovery', units: 'Google requests', categories: ['places_search', 'places_details'], why: 'AI Lead Discovery searches and live business details', providers: ['google_places'] },
   calls: { label: 'Calls', units: 'minutes', categories: ['call_minutes'], why: 'Calls from the browser (CRM, Leads, campaigns)', providers: [] },

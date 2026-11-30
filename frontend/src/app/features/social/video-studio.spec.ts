@@ -106,4 +106,43 @@ describe('VideoStudioComponent', () => {
     patch.flush({ content: {} });
     expect(attached).toEqual({ contentItemId: 44, assetId: 10 });
   });
+
+  it('presenter video: Mark writes the script, the user picks presenters and voices per scene and a logo; HeyGen gets exactly that', () => {
+    start({ campaignId: 3 });
+    c.caps.presenter = { available: true };
+    c.openPresenter();
+    http.expectOne(r => r.url.endsWith('/studio/presenter/options')).flush({ avatars: [{ id: 'Anna_1', type: 'avatar', name: 'Anna', gender: 'female', image: '/a.png' }, { id: 'tp1', type: 'talking_photo', name: 'My photo' }],
+      voices: [{ id: 'v_hi', name: 'Priya', language: 'Hindi' }, { id: 'v_en', name: 'Sam', language: 'English' }, { id: 'v_fr', name: 'Luc', language: 'French' }], logoAssetId: 50 });
+    expect(c.pres.logoAssetId).toBe(50, 'the brand kit logo is the default');
+    c.pres.language = 'Hinglish';
+    expect(c.voicesFor('Hinglish').map(v => v.id)).toEqual(['v_hi', 'v_en']);
+    c.pres.sceneCount = 2;
+    c.writeScript();
+    const script = http.expectOne(r => r.url.endsWith('/studio/presenter/script'));
+    expect(script.request.body).toEqual(jasmine.objectContaining({ campaignId: 3, language: 'Hinglish', scenes: 2, seconds: 30 }));
+    script.flush({ script: { title: 'Launch', caption: 'Try it', hashtags: ['#a'], scenes: [{ text: 'Apne brand ko grow karo.', visual: 'office' }, { text: 'Demo book karo!', visual: 'balcony' }] } });
+    expect(c.pres.scenes.length).toBe(2);
+    expect(c.presProblem).toBe('Choose a presenter.');
+    c.pickAvatarFor = -1; c.chooseAvatar(c.presOpts!.avatars[0]);
+    c.pres.voiceId = 'v_hi';
+    c.pickAvatarFor = 1; c.chooseAvatar(c.presOpts!.avatars[1]);
+    c.pres.scenes[1].backgroundAssetId = 50;
+    c.pres.scenes[0].text = 'Apne brand ko tezi se grow karo.';
+    expect(c.presProblem).toBe('');
+    spyOn(window, 'confirm').and.returnValue(true);
+    c.createPresenter();
+    const first = http.expectOne(r => r.url.endsWith('/studio/ai/presenter'));
+    const b = first.request.body;
+    expect(b.scenes).toEqual([
+      { text: 'Apne brand ko tezi se grow karo.', avatarId: 'Anna_1', avatarType: 'avatar', voiceId: 'v_hi', backgroundAssetId: null, backgroundColor: '#f4f6fb' },
+      { text: 'Demo book karo!', avatarId: 'tp1', avatarType: 'talking_photo', voiceId: 'v_hi', backgroundAssetId: 50, backgroundColor: null }]);
+    expect([b.campaignId, b.wordCaptions, b.logoAssetId, b.logoPosition, b.aspect]).toEqual([3, true, 50, 'top-right', '9:16']);
+    first.flush({ code: 'CONFIRMATION_REQUIRED', details: { estimate: { credits: 120, seconds: 12 } } }, { status: 409, statusText: 'x' });
+    const again = http.expectOne(r => r.url.endsWith('/studio/ai/presenter'));
+    expect([again.request.body.confirm, again.request.body.requestKey]).toEqual([true, b.requestKey]);
+    again.flush({ generation: { id: 9, kind: 'presenter', status: 'queued', assets: [] } });
+    expect(c.job?.kind).toBe('presenter');
+    expect(c.pub.caption).toBe('Try it');
+  });
 });
+

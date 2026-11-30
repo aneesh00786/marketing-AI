@@ -62,7 +62,9 @@ function estimateOf(kind, input) {
   const providerKind = kind === 'carousel' ? 'image' : kind;
   const p = ['image', 'video', 'voice'].includes(providerKind) ? aiMedia.providerFor(providerKind) : null;
   const variations = input.variations || 1;
-  const est = aiMedia.estimate(kind, { provider: p?.key, variations, durationSeconds: input.durationSeconds || 5, slides: input.withImages ? (input.slideCount || 5) : 0 });
+  // A presenter video: about 2.5 spoken words a second, plus a second per scene.
+  const presenterSeconds = kind === 'presenter' ? Math.round((input.scenes || []).reduce((n, sc) => n + String(sc.text || '').split(/\s+/).filter(Boolean).length / 2.5 + 1, 0)) : 0;
+  const est = aiMedia.estimate(kind, { provider: kind === 'presenter' ? 'heygen' : p?.key, variations, durationSeconds: kind === 'presenter' ? presenterSeconds : (input.durationSeconds || 5), slides: input.withImages ? (input.slideCount || 5) : 0 });
   // A video with no starting image first creates one; a voice-over is a voice generation.
   if (kind === 'video' && !input.imageAssetId) {
     const img = aiMedia.estimate('image', { provider: aiMedia.providerFor('image')?.key });
@@ -70,7 +72,7 @@ function estimateOf(kind, input) {
     est.costUsd = est.costUsd !== null && img.costUsd !== null ? est.costUsd + img.costUsd : est.costUsd;
   }
   if (kind === 'video' && input.voiceOver) est.credits += aiMedia.estimate('voice').credits;
-  return { ...est, provider: p?.key || null, needsConfirmation: kind === 'video' || est.credits >= confirmAbove() };
+  return { ...est, provider: kind === 'presenter' ? 'heygen' : (p?.key || null), seconds: kind === 'presenter' ? presenterSeconds : undefined, needsConfirmation: kind === 'video' || kind === 'presenter' || est.credits >= confirmAbove() };
 }
 
 /** Credits reserved by generations still queued or running (released if they fail or are canceled). */
@@ -204,7 +206,7 @@ function kick(workspaceId, generationId) {
 async function retry(ctx, id) {
   const row = await requireGeneration(ws(ctx), id);
   if (row.status !== 'failed') throw httpError(409, row.status === 'completed' ? 'This generation is already done.' : 'This generation is still running.', 'INVALID_STATE');
-  if (!['image', 'video', 'carousel'].includes(row.kind)) throw httpError(409, 'Generate the text again instead.', 'INVALID_STATE');
+  if (!['image', 'video', 'carousel', 'presenter'].includes(row.kind)) throw httpError(409, 'Generate the text again instead.', 'INVALID_STATE');
   await assertBudget(ws(ctx), Number(row.estimated_credits) || 0);
   await run("UPDATE social_content_generations SET status = 'queued', attempts = attempts + 1, provider_job_id = NULL, error = NULL, error_code = NULL, updated_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'failed'", [row.id]);
   const fresh = await requireGeneration(ws(ctx), id);
@@ -230,6 +232,7 @@ async function runJobIn(job) {
     if (row.kind === 'carousel') return { status: (await runCarouselImages(row)).status };
     if (row.kind === 'video') return { status: (await runVideo(row)).status };
     if (row.kind === 'video_edit') return { status: (await runVideoEdit(row)).status };
+    if (row.kind === 'presenter') return { status: (await require('./presenterService').run(row)).status };
     throw httpError(400, `Unknown generation kind ${row.kind}.`, 'UNKNOWN_KIND');
   } catch (err) {
     console.error(`[studio] generation ${row.id} (${row.kind}) failed: ${err.code || ''} ${err.message}`);
@@ -756,7 +759,7 @@ async function libraryFile(workspaceId, id, type, label) {
  * intro/outro image cards, subtitles, voice-over (mixed or replacing the sound) and background music.
  */
 async function editVideoFile(ctx, assetId, { start = null, end = null, cues = [], voiceText = null, voiceMode = 'mix', title, generationId = null,
-  introAssetId = null, introSeconds = 2, outroAssetId = null, outroSeconds = 2, musicAssetId = null, musicVolume = 0.3, replace = null }) {
+  introAssetId = null, introSeconds = 2, outroAssetId = null, outroSeconds = 2, musicAssetId = null, musicVolume = 0.3, replace = null, words = null, logoAssetId = null, logoPosition = 'top-right', source = 'edited' }) {
   const media = require('../mediaStore');
   const w = ctx.auth.workspaceId;
   const { row: a, path: mainPath } = await libraryFile(w, assetId, 'video', 'video');
@@ -764,6 +767,7 @@ async function editVideoFile(ctx, assetId, { start = null, end = null, cues = []
   const outro = outroAssetId ? { path: (await libraryFile(w, outroAssetId, 'image', 'outro image')).path, seconds: outroSeconds } : null;
   const music = musicAssetId ? { path: (await libraryFile(w, musicAssetId, 'audio', 'music')).path, volume: musicVolume } : null;
   const scene = replace ? { start: replace.start, end: replace.end, path: (await libraryFile(w, replace.assetId, 'video', 'replacement clip')).path } : null;
+  const logo = logoAssetId ? { path: (await libraryFile(w, logoAssetId, 'image', 'logo')).path, position: logoPosition } : null;
   let voicePath = null;
   if (voiceText) {
     const voice = aiMedia.providerFor('voice');
@@ -777,10 +781,10 @@ async function editVideoFile(ctx, assetId, { start = null, end = null, cues = []
     const meta = parse(a.metadata_json, {});
     const res = await videoTools.compose({
       output: out, main: { path: mainPath, duration: Number(a.duration_seconds) || 0, hasAudio: !!(a.audio_codec || meta.hasAudio), width: a.width, height: a.height },
-      start, end, replace: scene, intro, outro, cues, voice: voicePath ? { path: voicePath, mode: voiceMode } : null, music
+      start, end, replace: scene, intro, outro, cues, voice: voicePath ? { path: voicePath, mode: voiceMode } : null, music, words, logo
     });
-    const id = await media.storeFile(ctx, out, { title: title || `${a.title || 'Video'} (edited)`, source: 'edited', generationId, parentAssetId: a.id, campaignId: a.campaign_id,
-      extraMeta: { edit: { start, end, subtitles: res.subtitlesMode, voiceOver: !!voiceText, intro: !!intro, outro: !!outro, music: !!music, replacedScene: !!scene } } });
+    const id = await media.storeFile(ctx, out, { title: title || `${a.title || 'Video'} (edited)`, source, generationId, parentAssetId: a.id, campaignId: a.campaign_id,
+      extraMeta: { edit: { start, end, subtitles: res.subtitlesMode, voiceOver: !!voiceText, intro: !!intro, outro: !!outro, music: !!music, replacedScene: !!scene, logo: !!logo, wordCaptions: !!words?.length } } });
     return { id, subtitlesMode: res.subtitlesMode, srt: res.srt };
   } finally {
     if (voicePath) await fs.promises.unlink(voicePath).catch(() => {});
@@ -836,5 +840,6 @@ async function runVideoEdit(row) {
 module.exports = {
   generatePost, regeneratePostField, generatePoster, generateCarousel, generateVideo, editVideo,
   getGeneration, listGenerations, retry, usage, runJob, estimateOf, creditsThisMonth, PLATFORMS, FORMATS, STYLES, PURPOSES,
-  begin, complete, fail, present, enqueue, replaceBackground, cancel, history, creditBalance, shareWithGroup, kick
+  begin, complete, fail, present, enqueue, replaceBackground, cancel, history, creditBalance, shareWithGroup, kick,
+  pollLater, attachToContent, editVideoFile, requireProductCampaign, assertWorkspaceAssets, workerCtx
 };

@@ -6,11 +6,12 @@ export interface ServiceUsage {
 export interface DailyRow { date: string; [service: string]: number | string; }
 
 export const SERVICE_ICONS: Record<string, string> = { ai_text: '✍️', ai_media: '🎨', voice_agent: '🎙️', lead_discovery: '🧭', calls: '📞', email: '✉️' };
-export const PROVIDER_ICONS: Record<string, string> = { openai: '🟢', gemini: '🔷', groq: '⚡', openrouter: '🔀', elevenlabs: '🎙️', fal: '🖼️', runway: '🎬', google_places: '📍' };
+export const PROVIDER_ICONS: Record<string, string> = { openai: '🟢', gemini: '🔷', groq: '⚡', openrouter: '🔀', elevenlabs: '🎙️', fal: '🖼️', runway: '🎬', heygen: '🧑‍💼', google_places: '📍' };
 export const GROUPS: { key: string; label: string; hint: string }[] = [
   { key: 'text', label: 'AI writing', hint: 'Emails, posts, lead advice and Mark’s text replies. Connect at least one; the one you choose is used first.' },
   { key: 'voice', label: 'Voice', hint: 'Mark’s live voice (needs your ElevenLabs Agent ID) and Social Studio voice-overs.' },
   { key: 'image', label: 'Images & video', hint: 'Social Studio images, carousels and videos.' },
+  { key: 'avatar', label: 'AI presenter', hint: 'Talking-presenter videos in Video Studio (a person speaking your script to camera).' },
   { key: 'places', label: 'Lead discovery', hint: 'AI Lead Discovery searches on Google Places.' }
 ];
 
@@ -21,7 +22,7 @@ export function fmt(n: number | null | undefined): string {
 
 /** A usage row's provider key in plain words. */
 export function providerLabel(k: string): string {
-  const known: Record<string, string> = { telnyx: 'Telnyx', ses: 'Amazon SES', smtp: 'SMTP mailbox', zeptomail: 'ZeptoMail', google_places: 'Google Places', elevenlabs: 'ElevenLabs', unknown: 'Other' };
+  const known: Record<string, string> = { heygen: 'HeyGen', telnyx: 'Telnyx', ses: 'Amazon SES', smtp: 'SMTP mailbox', zeptomail: 'ZeptoMail', google_places: 'Google Places', elevenlabs: 'ElevenLabs', unknown: 'Other' };
   return known[k] || k;
 }
 

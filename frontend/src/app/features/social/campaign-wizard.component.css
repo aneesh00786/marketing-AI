@@ -249,3 +249,7 @@
 
 /* A platform planned for without a connected account yet */
 .cw-plat.unconnected:not(.on) { opacity: .75; border-style: dashed; }
+
+/* The platforms are required: highlighted after a save attempt without one */
+.st-platforms.cw-missing { border: 1.5px solid var(--danger, #ef4444); border-radius: 12px; padding: 10px 12px; background: var(--danger-soft, rgba(239,68,68,.08)); }
+.cw-req { color: var(--danger-text, #b91c1c); font-weight: 600; font-size: .8rem; }

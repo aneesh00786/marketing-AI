@@ -47,6 +47,10 @@ const PROVIDERS = {
     name: 'Runway', groups: ['video'], usedFor: 'AI video',
     keysUrl: 'https://dev.runwayml.com/', billingUrl: 'https://dev.runwayml.com/', settings: {}
   },
+  heygen: {
+    name: 'HeyGen', groups: ['avatar'], usedFor: 'AI presenter videos (talking presenters)',
+    keysUrl: 'https://app.heygen.com/settings?nav=API', billingUrl: 'https://app.heygen.com/settings?nav=Subscriptions%20%26%20API', settings: {}
+  },
   google_places: {
     name: 'Google Places', groups: ['places'], usedFor: 'AI Lead Discovery',
     keysUrl: 'https://console.cloud.google.com/apis/credentials', billingUrl: 'https://console.cloud.google.com/billing', settings: {}
@@ -146,6 +150,7 @@ async function verify(provider, apiKey, settings = {}) {
     if (provider === 'groq') { const r = await probe('https://api.groq.com/openai/v1/models', { Authorization: `Bearer ${apiKey}` }); return r.ok ? ok() : bad(r); }
     if (provider === 'gemini') { const r = await probe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': apiKey }); return r.ok ? ok() : bad(r); }
     if (provider === 'openrouter') { const r = await probe('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${apiKey}` }); return r.ok ? ok() : bad(r); }
+    if (provider === 'heygen') { const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey }); return r.ok ? ok() : bad(r); }
     if (provider === 'runway') { const r = await probe('https://api.dev.runwayml.com/v1/organization', { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': '2024-11-06' }); return r.ok ? ok() : bad(r); }
     if (provider === 'elevenlabs') {
       const r = await probe('https://api.elevenlabs.io/v1/user/subscription', { 'xi-api-key': apiKey });
@@ -188,6 +193,11 @@ async function balance(provider, apiKey) {
       if (r.ok && r.body?.data) { const t = Number(r.body.data.total_credits), u = Number(r.body.data.total_usage); return { amount: Math.round((t - u) * 100) / 100, currency: 'USD', used: u, limit: t }; }
       const k = await probe('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${apiKey}` });
       return k.ok && k.body?.data && k.body.data.limit_remaining !== null && k.body.data.limit_remaining !== undefined ? { amount: Number(k.body.data.limit_remaining), currency: 'USD' } : null;
+    }
+    if (provider === 'heygen') {
+      const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey });
+      const q = r.ok ? Number(r.body?.data?.remaining_quota) : NaN;
+      return Number.isFinite(q) ? { amount: q, unit: 'API quota' } : null;
     }
     if (provider === 'runway') {
       const r = await probe('https://api.dev.runwayml.com/v1/organization', { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': '2024-11-06' });

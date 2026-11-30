@@ -50,6 +50,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
     <div *ngIf="step === 'create'" class="vs-create">
       <div class="vs-tabs" role="tablist">
         <button type="button" role="tab" [class.on]="source === 'ai'" (click)="source = 'ai'">✨ Generate with AI</button>
+        <button type="button" role="tab" [class.on]="source === 'presenter'" (click)="openPresenter()">🧑‍💼 Presenter video</button>
         <button type="button" role="tab" [class.on]="source === 'library'" (click)="source = 'library'; loadLibrary()">🗂️ From library or upload</button>
       </div>
 
@@ -95,6 +96,134 @@ const round = (n: number) => Math.round(n * 10) / 10;
         </div>
       </form>
 
+      <!-- Presenter video (HeyGen) -->
+      <div *ngIf="source === 'presenter'" class="vs-card vs-pres">
+        <div class="banner" *ngIf="caps && !caps.presenter?.available">🔑 {{ caps.presenter?.reason || 'Presenter videos are not available.' }}</div>
+        <p class="muted small">A presenter speaks your script to camera, scene by scene, like short promotional videos. Choose the presenter and voice, write or edit the script, and add your logo, captions, music and an end card.</p>
+
+        <div class="vs-row">
+          <label *ngIf="!campaignId">Campaign
+            <select class="hud-input" [(ngModel)]="pres.campaignId"><option [ngValue]="null">Choose…</option><option *ngFor="let c of campaigns" [ngValue]="c.id">{{ c.name }}</option></select></label>
+          <label>Language
+            <select class="hud-input" [(ngModel)]="pres.language"><option *ngFor="let l of languages" [value]="l">{{ l }}</option></select></label>
+          <label>Length
+            <select class="hud-input" [(ngModel)]="pres.seconds"><option [ngValue]="20">About 20 s</option><option [ngValue]="30">About 30 s</option><option [ngValue]="45">About 45 s</option><option [ngValue]="60">About 60 s</option></select></label>
+          <label>Scenes
+            <select class="hud-input" [(ngModel)]="pres.sceneCount"><option *ngFor="let n of [1,2,3,4,5,6]" [ngValue]="n">{{ n }}</option></select></label>
+          <label>Format
+            <select class="hud-input" [(ngModel)]="pres.aspect"><option value="9:16">9:16 · Reels, Shorts</option><option value="16:9">16:9 · YouTube</option><option value="1:1">1:1 · Feed</option></select></label>
+        </div>
+
+        <!-- Presenter and voice for all scenes -->
+        <div class="vs-pres-default">
+          <button type="button" class="vs-avatar-btn" (click)="pickAvatarFor = -1" [disabled]="!presOpts">
+            <img *ngIf="avatarOf(pres.avatarId)?.image" [src]="avatarOf(pres.avatarId)!.image" alt="" />
+            <span *ngIf="!avatarOf(pres.avatarId)?.image">🧑‍💼</span>
+          </button>
+          <div class="vs-pres-default-body">
+            <b>{{ avatarOf(pres.avatarId)?.name || 'Choose a presenter' }}</b>
+            <span class="muted small">Used for every scene unless you change a scene.</span>
+            <div class="vs-cue-row">
+              <button type="button" class="btn btn-secondary btn-sm" (click)="pickAvatarFor = -1" [disabled]="!presOpts">{{ pres.avatarId ? 'Change presenter' : 'Choose presenter' }}</button>
+              <select class="hud-input small-select" [(ngModel)]="pres.voiceId" (ngModelChange)="applyVoiceToAll()" [disabled]="!presOpts" aria-label="Voice">
+                <option [ngValue]="null">Choose a voice…</option>
+                <option *ngFor="let v of voicesFor(pres.language)" [ngValue]="v.id">{{ v.name }} · {{ v.language }}{{ v.gender ? ' · ' + v.gender : '' }}</option>
+              </select>
+              <button type="button" class="link-btn small" *ngIf="voiceOf(pres.voiceId)?.preview" (click)="playVoice(pres.voiceId)">▶ Listen</button>
+            </div>
+          </div>
+          <span class="muted small" *ngIf="presLoading">Loading presenters…</span>
+        </div>
+
+        <!-- Script -->
+        <div class="vs-pres-script-head">
+          <b>Script</b>
+          <div class="vs-cue-row">
+            <input class="hud-input" [(ngModel)]="pres.instruction" maxlength="500" placeholder="Optional: what to stress (e.g. free demo this week)" />
+            <button type="button" class="btn btn-primary btn-sm" (click)="writeScript()" [disabled]="busy || !(campaignId || pres.campaignId)">{{ busy ? 'Writing…' : '✨ Write with Mark' }}</button>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="addScene()" [disabled]="pres.scenes.length >= 8">＋ Add scene</button>
+          </div>
+        </div>
+        <p class="muted small" *ngIf="!pres.scenes.length">Let Mark write the script from your campaign's product, or add scenes and write your own.</p>
+        <div class="vs-scene" *ngFor="let sc of pres.scenes; let i = index">
+          <div class="vs-scene-side">
+            <span class="vs-scene-n">{{ i + 1 }}</span>
+            <button type="button" class="vs-avatar-btn sm" (click)="pickAvatarFor = i" [title]="'Presenter for scene ' + (i + 1)">
+              <img *ngIf="avatarOf(sc.avatarId || pres.avatarId)?.image" [src]="avatarOf(sc.avatarId || pres.avatarId)!.image" alt="" /><span *ngIf="!avatarOf(sc.avatarId || pres.avatarId)?.image">🧑‍💼</span>
+            </button>
+          </div>
+          <div class="vs-scene-body">
+            <textarea class="hud-textarea" rows="2" [(ngModel)]="sc.text" maxlength="1500" placeholder="What the presenter says in this scene"></textarea>
+            <div class="vs-cue-row">
+              <small class="muted">{{ wordsOf(sc.text) }} words · about {{ secondsOf(sc.text) }} s</small>
+              <select class="hud-input small-select" [(ngModel)]="sc.voiceId" aria-label="Voice for this scene">
+                <option [ngValue]="null">Same voice</option>
+                <option *ngFor="let v of voicesFor(pres.language)" [ngValue]="v.id">{{ v.name }}</option>
+              </select>
+              <span class="small">Background</span>
+              <input type="color" [(ngModel)]="sc.backgroundColor" [disabled]="!!sc.backgroundAssetId" aria-label="Background colour" />
+              <select class="hud-input small-select" [(ngModel)]="sc.backgroundAssetId" aria-label="Background image">
+                <option [ngValue]="null">Colour</option>
+                <option *ngFor="let im of images" [ngValue]="im.id">{{ im.title || 'Image ' + im.id }}</option>
+              </select>
+              <small class="muted" *ngIf="sc.visual">💡 {{ sc.visual }}</small>
+              <button type="button" class="link-btn small" (click)="moveScene(i, -1)" [disabled]="i === 0" aria-label="Move up">↑</button>
+              <button type="button" class="link-btn small" (click)="moveScene(i, 1)" [disabled]="i === pres.scenes.length - 1" aria-label="Move down">↓</button>
+              <button type="button" class="link-btn small warn-text" (click)="pres.scenes.splice(i, 1)">Remove</button>
+            </div>
+          </div>
+        </div>
+        <small class="muted" *ngIf="pres.scenes.length">Total about {{ totalSeconds }} s</small>
+
+        <!-- Finishing -->
+        <div class="vs-pres-extras">
+          <label class="small"><input type="checkbox" [(ngModel)]="pres.wordCaptions" /> <b>Word-by-word captions</b> <span class="muted">(yellow highlighted words)</span></label>
+          <div>
+            <span class="small"><b>Logo</b></span>
+            <div class="vs-picks">
+              <button type="button" class="vs-pick none" [class.on]="!pres.logoAssetId" (click)="pres.logoAssetId = null">None</button>
+              <button type="button" class="vs-pick" *ngFor="let i of images | slice:0:24" [class.on]="pres.logoAssetId === i.id" (click)="pres.logoAssetId = i.id" [title]="i.title"><img [src]="i.url" alt="" loading="lazy" /></button>
+            </div>
+            <select *ngIf="pres.logoAssetId" class="hud-input small-select" [(ngModel)]="pres.logoPosition" aria-label="Logo position">
+              <option value="top-right">Top right</option><option value="top-left">Top left</option><option value="bottom-right">Bottom right</option><option value="bottom-left">Bottom left</option>
+            </select>
+          </div>
+          <div class="vs-cue-row">
+            <label class="small">Music
+              <select class="hud-input small-select" [(ngModel)]="pres.musicAssetId"><option [ngValue]="null">None</option><option *ngFor="let m of music" [ngValue]="m.id">{{ m.title || m.originalName }}</option></select></label>
+            <label class="small" *ngIf="pres.musicAssetId">Volume <input type="range" min="0" max="0.6" step="0.05" [(ngModel)]="pres.musicVolume" /></label>
+            <label class="small">End card
+              <select class="hud-input small-select" [(ngModel)]="pres.endCardAssetId"><option [ngValue]="null">None</option><option *ngFor="let im of images" [ngValue]="im.id">{{ im.title || 'Image ' + im.id }}</option></select></label>
+            <label class="small" *ngIf="pres.endCardAssetId">Seconds <input class="hud-input" type="number" min="1" max="8" [(ngModel)]="pres.endCardSeconds" style="width:64px" /></label>
+          </div>
+        </div>
+        <p class="warn-text small" *ngIf="presProblem && pres.scenes.length">{{ presProblem }}</p>
+        <div class="vs-actions">
+          <button type="button" class="btn btn-primary" (click)="createPresenter()" [disabled]="busy || !!presProblem || !caps?.presenter?.available">{{ busy ? 'Starting…' : '🎬 Create presenter video' }}</button>
+          <span class="muted small">Uses your HeyGen credit. Usually 2 to 10 minutes; you can leave this page.</span>
+        </div>
+      </div>
+
+      <!-- Presenter picker -->
+      <div class="vs-modal-backdrop" *ngIf="pickAvatarFor !== null" (click)="pickAvatarFor = null">
+        <div class="vs-modal" role="dialog" aria-modal="true" aria-label="Choose a presenter" (click)="$event.stopPropagation()">
+          <div class="vs-modal-head">
+            <b>Choose a presenter{{ pickAvatarFor >= 0 ? ' for scene ' + (pickAvatarFor + 1) : '' }}</b>
+            <input class="hud-input" [(ngModel)]="avatarQuery" placeholder="Search by name" />
+            <select class="hud-input small-select" [(ngModel)]="avatarGender"><option value="">Everyone</option><option value="female">Women</option><option value="male">Men</option></select>
+            <button type="button" class="btn btn-secondary btn-sm" (click)="pickAvatarFor = null">Close</button>
+          </div>
+          <p class="muted small">Your own presenters (made in HeyGen from your photo or a short recording) are listed first.</p>
+          <div class="vs-avatar-grid">
+            <button type="button" *ngIf="pickAvatarFor >= 0" class="vs-avatar-card" (click)="chooseAvatar(null)"><span class="vs-avatar-ph">↺</span><b>Same as the video</b></button>
+            <button type="button" class="vs-avatar-card" *ngFor="let a of filteredAvatars" [class.on]="a.id === (pickAvatarFor >= 0 ? pres.scenes[pickAvatarFor]?.avatarId : pres.avatarId)" (click)="chooseAvatar(a)">
+              <img *ngIf="a.image" [src]="a.image" alt="" loading="lazy" /><span *ngIf="!a.image" class="vs-avatar-ph">🧑‍💼</span>
+              <b>{{ a.name }}</b><small class="muted">{{ a.type === 'talking_photo' ? 'Your photo' : (a.gender || '') }}</small>
+            </button>
+          </div>
+        </div>
+      </div>
+
       <!-- Library -->
       <div *ngIf="source === 'library'" class="vs-card">
         <div class="vs-lib-head">
@@ -114,8 +243,8 @@ const round = (n: number) => Math.round(n * 10) / 10;
 
       <!-- A generation in progress -->
       <div class="vs-card vs-job" *ngIf="job">
-        <div class="vs-job-head"><b>{{ job.kind === 'video_edit' ? 'Saving your edit' : 'Creating your video' }}</b><span class="status-pill">{{ statusText(job) }}</span></div>
-        <div class="vs-progress" *ngIf="job.status === 'queued' || job.status === 'processing'"><i [style.width.%]="jobPct(job)"></i><span>{{ job.kind === 'video' ? 'AI video usually takes 1 to 3 minutes. You can leave this page.' : 'Usually under a minute.' }}</span></div>
+        <div class="vs-job-head"><b>{{ job.kind === 'video_edit' ? 'Saving your edit' : job.kind === 'presenter' ? 'Creating your presenter video' : 'Creating your video' }}</b><span class="status-pill">{{ statusText(job) }}</span></div>
+        <div class="vs-progress" *ngIf="job.status === 'queued' || job.status === 'processing'"><i [style.width.%]="jobPct(job)"></i><span>{{ job.kind === 'video' ? 'AI video usually takes 1 to 3 minutes. You can leave this page.' : job.kind === 'presenter' ? 'Presenter videos usually take 2 to 10 minutes. You can leave this page; it appears in the library when ready.' : 'Usually under a minute.' }}</span></div>
         <p class="warn-text small" *ngIf="job.status === 'failed'">{{ job.error }} <button type="button" class="link-btn" (click)="retry(job)">Try again</button></p>
       </div>
     </div>
@@ -324,7 +453,7 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   readonly Math = Math;
   readonly round = round;
   step: Step = 'create';
-  source: 'ai' | 'library' = 'ai';
+  source: 'ai' | 'library' | 'presenter' = 'ai';
   caps: any = null;
   campaigns: any[] = [];
   images: any[] = [];
@@ -343,6 +472,17 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   readonly moods = ['auto', 'energetic', 'calm', 'luxury', 'playful', 'cinematic', 'corporate'];
   readonly cameras = ['auto', 'static', 'slow_zoom', 'pan', 'orbit', 'tracking', 'handheld'];
   gen: any = { campaignId: null, title: '', prompt: '', aspect: '9:16', durationSeconds: 5, mood: 'auto', camera: 'auto', imageAssetId: null };
+
+  // Presenter video (HeyGen)
+  readonly languages = ['English', 'Hinglish', 'Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada', 'Marathi', 'Bengali', 'Gujarati', 'Arabic', 'Spanish', 'French'];
+  presOpts: { avatars: any[]; voices: any[] } | null = null;
+  presLoading = false;
+  pickAvatarFor: number | null = null;
+  avatarQuery = '';
+  avatarGender = '';
+  private voiceAudio: HTMLAudioElement | null = null;
+  pres: any = { campaignId: null, language: 'English', seconds: 30, sceneCount: 4, aspect: '9:16', avatarId: null, avatarType: 'avatar', voiceId: null, instruction: '',
+    scenes: [] as any[], wordCaptions: true, logoAssetId: null, logoPosition: 'top-right', musicAssetId: null, musicVolume: 0.15, endCardAssetId: null, endCardSeconds: 3, title: '', caption: '', hashtags: '' };
 
   // Edit
   video: any = null;
@@ -430,7 +570,7 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
 
   private jobDone(g: Generation): void {
     const asset = [...(g.assets || [])].reverse().find(a => a.type === 'video');
-    this.toast.emit(g.kind === 'video_edit' ? 'New version saved.' : 'Your video is ready.');
+    this.toast.emit(g.kind === 'video_edit' ? 'New version saved.' : g.kind === 'presenter' ? 'Your presenter video is ready.' : 'Your video is ready.');
     this.loadLibrary(() => {
       const v = asset && this.videos.find(x => x.id === asset.id);
       if (v) { this.job = null; this.useVideo(v, g.kind === 'video_edit'); }
@@ -483,6 +623,108 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
     (ev.target as HTMLInputElement).value = '';
     if (!file) return;
     this.studio.uploadMusic(file, file.name).subscribe({ next: r => { this.music = [r.asset, ...this.music]; this.edit.musicAssetId = r.asset.id; this.toast.emit('Music added.'); }, error: e => this.error = err(e) });
+  }
+
+  // ------------------------------------------------------------ presenter video
+  openPresenter(): void {
+    this.source = 'presenter';
+    this.pres.campaignId = this.pres.campaignId || this.campaignId;
+    if (this.presOpts || this.presLoading || !this.caps?.presenter?.available) return;
+    this.presLoading = true;
+    this.studio.presenterOptions().subscribe({
+      next: r => {
+        this.presLoading = false;
+        this.presOpts = { avatars: r.avatars || [], voices: r.voices || [] };
+        if (!this.pres.logoAssetId && r.logoAssetId) this.pres.logoAssetId = r.logoAssetId;
+      },
+      error: e => { this.presLoading = false; this.error = err(e); }
+    });
+  }
+  avatarOf(id: string | null): any { return id ? this.presOpts?.avatars.find(a => a.id === id) || null : null; }
+  voiceOf(id: string | null): any { return id ? this.presOpts?.voices.find(v => v.id === id) || null : null; }
+  /** Voices for a language (Hinglish uses Hindi and English voices); all voices when none match. */
+  voicesFor(language: string): any[] {
+    const all = this.presOpts?.voices || [];
+    const want = /hinglish/i.test(language) ? ['hindi', 'english'] : [language.toLowerCase()];
+    const match = all.filter(v => want.some(w => String(v.language || '').toLowerCase().includes(w)));
+    return (match.length ? match : all).slice(0, 300);
+  }
+  get filteredAvatars(): any[] {
+    const q = this.avatarQuery.trim().toLowerCase();
+    return (this.presOpts?.avatars || []).filter(a => (!q || String(a.name).toLowerCase().includes(q)) && (!this.avatarGender || a.type === 'talking_photo' || String(a.gender || '').toLowerCase() === this.avatarGender)).slice(0, 240);
+  }
+  chooseAvatar(a: any | null): void {
+    if (this.pickAvatarFor === -1 || this.pickAvatarFor === null) { if (a) { this.pres.avatarId = a.id; this.pres.avatarType = a.type; } }
+    else { const sc = this.pres.scenes[this.pickAvatarFor]; if (sc) { sc.avatarId = a?.id || null; sc.avatarType = a?.type || null; } }
+    this.pickAvatarFor = null;
+  }
+  applyVoiceToAll(): void { /* scenes without their own voice use the video's voice */ }
+  playVoice(id: string | null): void {
+    const url = this.voiceOf(id)?.preview;
+    if (!url) return;
+    try { this.voiceAudio?.pause(); this.voiceAudio = new Audio(url); this.voiceAudio.play().catch(() => {}); } catch { /* no audio */ }
+  }
+  wordsOf(t: string): number { return String(t || '').split(/\s+/).filter(Boolean).length; }
+  secondsOf(t: string): number { return Math.max(1, Math.round(this.wordsOf(t) / 2.5)); }
+  get totalSeconds(): number { return this.pres.scenes.reduce((n: number, s: any) => n + this.secondsOf(s.text), 0); }
+  addScene(): void { this.pres.scenes.push({ text: '', visual: '', avatarId: null, avatarType: null, voiceId: null, backgroundColor: '#f4f6fb', backgroundAssetId: null }); }
+  moveScene(i: number, d: number): void { const s = this.pres.scenes; const j = i + d; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; }
+  get presProblem(): string {
+    const p = this.pres;
+    if (!(this.campaignId || p.campaignId)) return 'Choose a campaign.';
+    if (!p.scenes.length) return 'Add at least one scene.';
+    if (!p.avatarId && p.scenes.some((s: any) => !s.avatarId)) return 'Choose a presenter.';
+    if (!p.voiceId && p.scenes.some((s: any) => !s.voiceId)) return 'Choose a voice.';
+    if (p.scenes.some((s: any) => !String(s.text || '').trim())) return 'Every scene needs words for the presenter.';
+    return '';
+  }
+  writeScript(): void {
+    const campaignId = this.campaignId || this.pres.campaignId;
+    if (!campaignId) return;
+    if (this.pres.scenes.some((s: any) => s.text.trim()) && !window.confirm('Replace the current script with a new one from Mark?')) return;
+    this.busy = true; this.error = '';
+    this.studio.presenterScript({ campaignId, language: this.pres.language, scenes: this.pres.sceneCount, seconds: this.pres.seconds, instruction: this.pres.instruction || undefined }).subscribe({
+      next: r => {
+        this.busy = false;
+        const sc = r.script;
+        this.pres.title = sc.title || this.pres.title;
+        this.pres.caption = sc.caption || '';
+        this.pres.hashtags = (sc.hashtags || []).join(' ');
+        this.pres.scenes = (sc.scenes || []).map((x: any) => ({ text: x.text, visual: x.visual || '', avatarId: null, avatarType: null, voiceId: null, backgroundColor: '#f4f6fb', backgroundAssetId: null }));
+      },
+      error: e => { this.busy = false; this.error = err(e); }
+    });
+  }
+  createPresenter(confirm = false, key = requestKey()): void {
+    if (this.presProblem) return;
+    const p = this.pres;
+    const body: any = {
+      requestKey: key, title: (p.title || this.title || 'Presenter video').slice(0, 200), campaignId: this.campaignId || p.campaignId, aspect: p.aspect,
+      ...(this.contentItemId ? { contentItemId: this.contentItemId } : {}),
+      scenes: p.scenes.map((s: any) => ({ text: s.text.trim(), avatarId: s.avatarId || p.avatarId, avatarType: (s.avatarId ? s.avatarType : p.avatarType) || 'avatar', voiceId: s.voiceId || p.voiceId,
+        backgroundAssetId: s.backgroundAssetId || null, backgroundColor: s.backgroundAssetId ? null : (s.backgroundColor || '#f4f6fb') })),
+      wordCaptions: !!p.wordCaptions, logoAssetId: p.logoAssetId, logoPosition: p.logoPosition, musicAssetId: p.musicAssetId, musicVolume: Number(p.musicVolume),
+      endCardAssetId: p.endCardAssetId, endCardSeconds: Number(p.endCardSeconds), ...(confirm ? { confirm: true } : {})
+    };
+    this.busy = true; this.error = '';
+    this.studio.generate('presenter', body).subscribe({
+      next: r => {
+        this.busy = false;
+        if (p.caption && !this.pub.caption) this.pub.caption = p.caption;
+        if (p.hashtags && !this.pub.hashtags) this.pub.hashtags = p.hashtags;
+        this.follow(r.generation);
+      },
+      error: e => {
+        this.busy = false;
+        if (e?.error?.code === 'CONFIRMATION_REQUIRED') {
+          const est = e.error.details?.estimate;
+          if (confirm || !window.confirm(`This presenter video is about ${est?.seconds ?? this.totalSeconds} seconds and uses your HeyGen credit${est?.costUsd ? ` (about $${est.costUsd})` : ''}. Create it?`)) return;
+          this.createPresenter(true, key);
+          return;
+        }
+        this.error = err(e);
+      }
+    });
   }
 
   // ------------------------------------------------------------ edit
