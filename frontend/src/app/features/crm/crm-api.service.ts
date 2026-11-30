@@ -3,17 +3,16 @@ import { HttpClient } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { apiRoot } from '../../core/api-base';
 
-export type CrmSection = 'dashboard' | 'contacts' | 'companies' | 'deals' | 'support' | 'calls';
-export type CrmParent = 'contacts' | 'companies' | 'deals' | 'tickets';
+export type CrmSection = 'dashboard' | 'contacts' | 'companies' | 'support' | 'calls';
+export type CrmParent = 'contacts' | 'companies' | 'tickets';
 /** The signed-in user's CRM grant. Null means no access. */
 export interface CrmAccess { role: string; capabilities: string[] }
 
 export const CRM_SECTIONS: { key: CrmSection; label: string; icon: string }[] = [
   { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
+  { key: 'support', label: 'Support tickets', icon: 'inbox' },
+  { key: 'companies', label: 'Customers', icon: 'building' },
   { key: 'contacts', label: 'Contacts', icon: 'leads' },
-  { key: 'companies', label: 'Companies', icon: 'building' },
-  { key: 'deals', label: 'Deals', icon: 'briefcase' },
-  { key: 'support', label: 'Support', icon: 'inbox' },
   { key: 'calls', label: 'Calls', icon: 'phone' }
 ];
 
@@ -54,18 +53,17 @@ export class CrmApiService {
     return id ? this.http.patch(`${this.base}/contacts/${id}`, body) : this.http.post(`${this.base}/contacts`, body);
   }
 
+  /** Customers (the API keeps the name "companies"). */
   companies(q: Record<string, any> = {}): Observable<any> { return this.http.get(`${this.base}/companies`, { params: this.params(q) }); }
   company(id: number): Observable<any> { return this.http.get(`${this.base}/companies/${id}`); }
   saveCompany(id: number | null, body: any): Observable<any> {
     return id ? this.http.patch(`${this.base}/companies/${id}`, body) : this.http.post(`${this.base}/companies`, body);
   }
 
-  deals(q: Record<string, any> = {}): Observable<any> { return this.http.get(`${this.base}/deals`, { params: this.params(q) }); }
-  deal(id: number): Observable<any> { return this.http.get(`${this.base}/deals/${id}`); }
-  saveDeal(id: number | null, body: any): Observable<any> {
-    return id ? this.http.patch(`${this.base}/deals/${id}`, body) : this.http.post(`${this.base}/deals`, body);
-  }
-  deleteDeal(id: number): Observable<any> { return this.http.delete(`${this.base}/deals/${id}`); }
+  /** Deleting needs crm.delete (Managers). Deleting a contact also erases their call details. */
+  deleteContact(id: number): Observable<any> { return this.http.delete(`${this.base}/contacts/${id}`); }
+  deleteCompany(id: number): Observable<any> { return this.http.delete(`${this.base}/companies/${id}`); }
+  deleteTicket(id: number): Observable<any> { return this.http.delete(`${this.base}/tickets/${id}`); }
 
   tickets(q: Record<string, any> = {}): Observable<any> { return this.http.get(`${this.base}/tickets`, { params: this.params(q) }); }
   ticket(id: number): Observable<any> { return this.http.get(`${this.base}/tickets/${id}`); }

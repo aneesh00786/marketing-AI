@@ -8,7 +8,7 @@
   </div>
 
   <div class="note warn" *ngIf="config && !config.configured">
-    Google Places is not set up on the server. An administrator needs to add <code>GOOGLE_PLACES_API_KEY</code> (Places API (New) enabled).
+    Lead discovery uses your own Google Places account. A workspace Owner or Admin can add the API key (with Places API (New) enabled) in <b>AI &amp; Usage → Providers</b>. Google bills your account directly.
   </div>
 
   <div class="recent-modal-backdrop" *ngIf="recentOpen" (click)="recentOpen = false">

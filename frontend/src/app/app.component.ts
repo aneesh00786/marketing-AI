@@ -18,6 +18,8 @@ import { ThemeService } from './core/theme.service';
 import { ComposeRequestService } from './core/compose-request.service';
 import { SendersUiService } from './core/senders-ui.service';
 import { MySendersComponent } from './features/mail/my-senders.component';
+import { SchedulerComponent } from './features/scheduler/scheduler.component';
+import { AiUsageComponent } from './features/credits/ai-usage.component';
 import { LoginComponent } from './core/login.component';
 import { SocialHubComponent } from './features/social/social-hub.component';
 import { CommandCenterComponent } from './features/command/command-center.component';
@@ -42,7 +44,7 @@ import { localDay, serverTime } from './core/time';
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [CommonModule, FormsModule, LoginComponent, LeadImportMapperComponent, LeadAccessComponent, LeadFollowupsComponent, TeamPerformanceComponent, CrmPhoneInputComponent, SocialHubComponent, CommandCenterComponent, IconComponent, DashboardComponent, LeadDiscoveryComponent, CrmComponent, PlatformAdminComponent, CallButtonComponent, SoftphoneComponent, MembersComponent, TemplatePickerComponent, MailCenterComponent, EmailPreviewComponent, ImportSyncOptionsComponent, LeadsToListComponent, CountryFilterComponent, MySendersComponent],
+  imports: [CommonModule, FormsModule, LoginComponent, LeadImportMapperComponent, LeadAccessComponent, LeadFollowupsComponent, TeamPerformanceComponent, CrmPhoneInputComponent, SocialHubComponent, CommandCenterComponent, IconComponent, DashboardComponent, LeadDiscoveryComponent, CrmComponent, PlatformAdminComponent, CallButtonComponent, SoftphoneComponent, MembersComponent, TemplatePickerComponent, MailCenterComponent, EmailPreviewComponent, ImportSyncOptionsComponent, LeadsToListComponent, CountryFilterComponent, MySendersComponent, SchedulerComponent, AiUsageComponent],
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.css']
 })
@@ -56,7 +58,7 @@ export class AppComponent implements OnInit, OnDestroy {
   draftTemplate: { id: number; name: string } | null = null;
   composeTemplateName = '';
   composeTokenValues: Record<string, string> = {};
-  currentRoute: 'dashboard' | 'products' | 'crm' | 'admin' | 'leads' | 'emails' | 'businesses' | 'social' | 'voice' | 'appointments' | 'members' | 'performance' = 'dashboard';
+  currentRoute: 'dashboard' | 'products' | 'crm' | 'admin' | 'leads' | 'emails' | 'businesses' | 'social' | 'voice' | 'appointments' | 'members' | 'performance' | 'credits' = 'dashboard';
 
   // ---------- App shell (sidebar, top bar, menus) ----------
   readonly navGroups: { label: string; items: { route: AppComponent['currentRoute']; label: string; icon: string; subtitle: string }[] }[] = [
@@ -70,9 +72,9 @@ export class AppComponent implements OnInit, OnDestroy {
       label: 'Sell',
       items: [
         { route: 'products', label: 'Digital Products', icon: 'products', subtitle: 'Your products, live website features and AI extraction' },
-        { route: 'crm', label: 'CRM', icon: 'briefcase', subtitle: 'Customers, companies, deals and support' },
+        { route: 'crm', label: 'CRM', icon: 'briefcase', subtitle: 'Our customers and their support tickets' },
         { route: 'leads', label: 'Leads', icon: 'leads', subtitle: 'AI-scored leads, Excel import and follow-up advice' },
-        { route: 'appointments', label: 'Demos', icon: 'calendar', subtitle: 'Booked demos and appointments' }
+        { route: 'appointments', label: 'Scheduler', icon: 'calendar', subtitle: 'Demos, appointments, meetings, calls and tasks' }
       ]
     },
     {
@@ -99,6 +101,7 @@ export class AppComponent implements OnInit, OnDestroy {
       items: [
         { route: 'members', label: 'Members', icon: 'building', subtitle: 'People in this workspace, roles and invitations' },
         { route: 'performance', label: 'Team Performance', icon: 'dashboard', subtitle: 'Staff performance: conversion, follow-up discipline and communication' },
+        { route: 'credits', label: 'AI & Usage', icon: 'dashboard', subtitle: 'Your own AI accounts (keys) and what this workspace used' },
         { route: 'admin', label: 'Platform Admin', icon: 'settings', subtitle: 'All workspaces, users and activity' }
       ]
     }
@@ -120,7 +123,6 @@ export class AppComponent implements OnInit, OnDestroy {
       products: this.digitalProducts.length,
       leads: this.leadTotal || this.leads.length,
       emails: this.inboxUnread ?? 0,
-      appointments: this.appointments.length
     };
     return route in counts ? counts[route] : null;
   }
@@ -141,6 +143,10 @@ export class AppComponent implements OnInit, OnDestroy {
   readonly crmSubnav = CRM_SECTIONS;
   crmSection: CrmSection = 'dashboard';
   crmResetKey = 0;
+  /** A Scheduler event to open (from a notification). */
+  schedulerOpen: number | null = null;
+  /** A CRM record to open (from a notification). A new object each time, so the same record can open again. */
+  crmOpen: { section: string; id: number } | null = null;
   /** The user's global CRM grant. The CRM stays hidden without one. */
   crmAccess: CrmAccess | null = null;
 
@@ -151,6 +157,7 @@ export class AppComponent implements OnInit, OnDestroy {
   showNavItem(route: AppComponent['currentRoute']): boolean {
     if (route === 'crm') return !!this.crmAccess;
     if (route === 'admin') return this.platformAdmin;
+    if (route === 'credits') return !!this.myCaps?.has('workspace.manage');
     return this.canOpen(route);
   }
 
@@ -307,7 +314,7 @@ export class AppComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Workspace-1-only modules (Demos, Mark text chat) work only where the server says so. */
+  /** Workspace-1-only modules (Mark text chat) work only where the server says so. */
   get legacyModules(): boolean {
     const id = this.auth.workspace?.id;
     const listed = this.workspaces.find(w => w.id === id);
@@ -465,6 +472,17 @@ export class AppComponent implements OnInit, OnDestroy {
     const l = n.link || {};
     if (l.route === 'social') { this.onDashboardNavigate({ route: 'social', section: l.section, campaignId: l.campaignId, status: l.status } as any); return; }
     if (l.route === 'emails') { this.navigate('emails', l.mailSection || 'overview'); return; }
+    if (l.route === 'appointments' && this.canOpen('appointments')) {
+      this.navigate('appointments');
+      this.schedulerOpen = l.eventId ? Number(l.eventId) : null;
+      return;
+    }
+    if (l.route === 'crm' && this.crmAccess) {
+      const section = (['support', 'companies', 'contacts'].includes(l.section) ? l.section : 'dashboard') as CrmSection;
+      this.navigate('crm', 'overview', section);
+      this.crmOpen = l.id ? { section, id: Number(l.id) } : null;
+      return;
+    }
     if (l.route === 'leads') {
       this.navigate('leads');
       if (l.leadView && this.leadFilters.view !== l.leadView) { this.leadFilters.view = l.leadView; this.applyLeadFilters(); }
@@ -659,6 +677,24 @@ export class AppComponent implements OnInit, OnDestroy {
   get canSelectAnyLead(): boolean { return this.leadCanManageAccess || this.leads.some(l => this.canSelectLead(l)); }
   private get selectableLeads(): any[] { return this.leads.filter(l => this.canSelectLead(l)); }
   get allLeadsShownSelected(): boolean { const s = this.selectableLeads; return !!s.length && s.every(l => this.selectedLeadIds.has(l.id)); }
+  get someLeadsShownSelected(): boolean { return !this.allLeadsShownSelected && this.selectableLeads.some(l => this.selectedLeadIds.has(l.id)); }
+  /** Ticked leads that are not on this page (ticked on other pages: they stay ticked). */
+  get selectedOffPage(): number { const here = new Set(this.leads.map(l => l.id)); let n = 0; this.selectedLeadIds.forEach(id => { if (!here.has(id)) n++; }); return n; }
+  /** Offer "Select all N matching" once the whole page is ticked and there are more pages. */
+  get canSelectAllMatching(): boolean { return this.allLeadsShownSelected && this.leadTotal > this.leads.length && this.selectedLeadIds.size < this.leadTotal; }
+  selectingAllLeads = false;
+  selectAllMatchingLeads(): void {
+    if (this.selectingAllLeads) return;
+    this.selectingAllLeads = true;
+    this.apiService.getLeadIds(this.leadFilterParams()).subscribe({
+      next: (r: any) => {
+        this.selectingAllLeads = false;
+        (r.ids || []).forEach((id: number) => this.selectedLeadIds.add(id));
+        if (r.truncated) this.showToast(`Selected the first ${r.max} matching leads (the most at once).`);
+      },
+      error: (e: any) => { this.selectingAllLeads = false; this.showToast(e?.error?.error || 'Could not select the leads.'); }
+    });
+  }
   toggleLeadSelected(id: number): void { this.selectedLeadIds.has(id) ? this.selectedLeadIds.delete(id) : this.selectedLeadIds.add(id); }
   toggleAllShownLeads(): void {
     const all = this.allLeadsShownSelected;
@@ -670,6 +706,7 @@ export class AppComponent implements OnInit, OnDestroy {
   deleteSelectedLeads(): void {
     const ids = [...this.selectedLeadIds];
     if (!ids.length || this.deletingLeads) return;
+    if (ids.length > 500) { this.showToast(`Delete at most 500 leads at a time (${ids.length} are ticked).`); return; }
     if (!confirm(`Delete the ${ids.length} selected lead${ids.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
     this.deletingLeads = true;
     this.apiService.bulkDeleteLeads(ids).subscribe({
@@ -700,7 +737,8 @@ export class AppComponent implements OnInit, OnDestroy {
     const ids = [...this.selectedLeadIds];
     if (!this.bulkOwnerId || !ids.length) return;
     const name = this.leadMembers.find(m => m.userId === this.bulkOwnerId)?.name || 'the member';
-    if (!confirm(`Assign the ${ids.length} selected lead(s) to ${name}? Whoever they were assigned to before no longer sees them.`)) return;
+    const off = this.selectedOffPage;
+    if (!confirm(`Assign the ${ids.length} selected lead(s)${off ? ` (${off} of them on other pages)` : ''} to ${name}? Whoever they were assigned to before no longer sees them.`)) return;
     this.bulkAssigning = true;
     this.apiService.bulkLeadOwner(ids, this.bulkOwnerId).subscribe({
       next: (r: any) => { this.bulkAssigning = false; this.selectedLeadIds.clear(); this.showToast(`${r.changed} lead(s) assigned to ${name}.`); this.loadLeads(); },
@@ -1142,7 +1180,8 @@ export class AppComponent implements OnInit, OnDestroy {
       if (!res?.signed_url) throw new Error('Signed URL was not generated.');
 
       await this.speechService.startElevenLabsSession(res.signed_url, {
-        onConnect: () => {
+        onConnect: (conversationId: string) => {
+          this.reportVoiceStarted(conversationId);
           this.isElevenLabsConnected = true;
           this.voiceConnecting = false;
           this.voiceRetry = 0;
@@ -1192,7 +1231,22 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /** Session ended by ElevenLabs or the network (not by the user). */
+  /** The ElevenLabs conversation in progress (its minutes are recorded on the server when it ends). */
+  private voiceConversationId: string | null = null;
+  private reportVoiceStarted(id: string): void {
+    if (!id) return;
+    this.voiceConversationId = id;
+    this.apiService.voiceSessionStarted(id).subscribe({ error: () => null });
+  }
+  private reportVoiceEnded(): void {
+    const id = this.voiceConversationId;
+    this.voiceConversationId = null;
+    // A little later, so ElevenLabs has the conversation's length (the server also picks up any missed one).
+    if (id) setTimeout(() => this.apiService.voiceSessionEnded(id).subscribe({ error: () => null }), 4000);
+  }
+
   private async onElevenLabsDisconnected(): Promise<void> {
+    this.reportVoiceEnded();
     if (this.voiceManualStop) return;
     const wasConnected = this.isElevenLabsConnected;
     await this.speechService.stopElevenLabsSession();
@@ -1206,6 +1260,7 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   async disconnectElevenLabs(): Promise<void> {
+    this.reportVoiceEnded();
     this.voiceManualStop = true;
     this.clearVoiceRetry();
     await this.speechService.stopElevenLabsSession();
@@ -1453,15 +1508,21 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
 
-  loadLeads(): void {
-    if (!this.hasModule('leads')) return;
-    this.leadsLoading = true;
-    const params: any = { page: this.leadPage, limit: this.leadPageSize };
+  /** The list filters as query parameters (shared by the list, "Select all matching" and export). */
+  private leadFilterParams(): any {
+    const params: any = {};
     if (this.leadFilters.productId) params.productId = this.leadFilters.productId;
     if (this.leadFilters.status) params.status = this.leadFilters.status;
     if (this.leadFilters.country) params.country = this.leadFilters.country;
     if (this.leadFilters.q.trim()) params.q = this.leadFilters.q.trim();
     if (this.leadFilters.view && this.leadFilters.view !== 'all') params.view = this.leadFilters.view;
+    return params;
+  }
+
+  loadLeads(): void {
+    if (!this.hasModule('leads')) return;
+    this.leadsLoading = true;
+    const params: any = { page: this.leadPage, limit: this.leadPageSize, ...this.leadFilterParams() };
     this.apiService.getLeads(params).subscribe({
       next: (res) => {
         this.leadsLoading = false;

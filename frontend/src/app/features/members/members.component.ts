@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { apiRoot } from '../../core/api-base';
+import { DesignationsComponent } from './designations.component';
 import { AuthStateService } from '../../core/auth-state.service';
 
 /**
@@ -17,7 +18,7 @@ interface MenuGroup { key: string; title: string; icon: string; module?: string;
 @Component({
   selector: 'app-members',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DesignationsComponent],
   templateUrl: './members.component.html',
   styleUrls: ['../command/command-center.component.css', './members.component.css']
 })
@@ -31,7 +32,6 @@ export class MembersComponent implements OnInit {
   busy = '';
   inviteForm = { email: '', role: 'Member' };
   /** Sections chosen for the invitation (all by default). */
-  inviteModules = new Set<string>();
   /** The member whose section access is being edited, and the working selection. */
   editing: { userId: number; modules: Set<string> } | null = null;
   // The link of the last invitation created or resent (shown once, for sharing when not emailed).
@@ -45,19 +45,24 @@ export class MembersComponent implements OnInit {
     this.loading = true;
     this.http.get<any>(`${this.base}/members`).subscribe({
       next: r => {
-        const first = !this.data;
         this.data = r; this.loading = false; this.error = '';
-        if (first) this.inviteModules = new Set((r.modules || []).map((m: any) => m.key));
+        // The invite form starts on a designation that exists (Member may have been renamed or deleted).
+        if (!this.assignableRoles.includes(this.inviteForm.role)) this.inviteForm.role = this.assignableRoles.find(r => !this.fullAccess(r)) || this.assignableRoles[0] || '';
       },
       error: e => { this.loading = false; this.error = this.err(e); }
     });
   }
 
-  /** Roles this user may assign: Owners may assign any role, Admins all but Owner. */
+  /**
+   * What can be given: Admin (every permission but billing) and the workspace's designations. The main user (Owner)
+   * is never offered here.
+   */
   get assignableRoles(): string[] {
-    const roles: string[] = this.data?.roles || [];
-    return this.data?.canManageOwners ? roles : roles.filter(r => r !== 'Workspace Owner');
+    const full: string[] = this.data?.fullAccessRoles || ['Workspace Owner', 'Workspace Admin'];
+    return ['Workspace Admin', ...(this.data?.roles || []).filter((r: string) => !full.includes(r))];
   }
+  /** Owner and Admin both show as "Admin". */
+  roleLabel(role: string): string { return this.fullAccess(role) ? 'Admin' : role; }
 
   /**
    * "Log in as user" (Owners/Admins): only members with a lower role than yours. The server checks it too
@@ -158,7 +163,7 @@ export class MembersComponent implements OnInit {
       return cap.startsWith('performance.') ? `The ${m.role} role cannot see analytics.` : cap.startsWith('leads.') ? `The ${m.role} role cannot see leads.` : `Not available for the ${m.role} role.`;
     }
     if (perf[cap]) return perf[cap];
-    if (g === 'not_eligible') return cap === 'mail.send' ? `The ${m.role} role cannot write email.` : `Needs a role that sends email (Marketing Manager, Approver).`;
+    if (g === 'not_eligible') return cap === 'mail.send' ? `The ${m.role} role cannot write email.` : `Needs a designation that can send email (edit it under Designations).`;
     return cap === 'mail.send' ? 'Send email themselves, not only write drafts.' : 'Compose email that can reach people who opted out of marketing.';
   }
 
@@ -170,9 +175,9 @@ export class MembersComponent implements OnInit {
    */
   readonly menuGroups: MenuGroup[] = [
     { key: 'products', title: 'Digital Products', icon: '📦', module: 'products', caps: [] },
-    { key: 'crm', title: 'CRM', icon: '💼', caps: [], crm: true, note: 'Platform-wide contacts, companies and deals. Sales, Support and Manager can also make calls.' },
+    { key: 'crm', title: 'CRM', icon: '💼', caps: [], crm: true, note: 'Our own customers and their support tickets (platform-wide). Viewer reads; Sales edits customers and contacts; Support and Manager also work tickets. All but Viewer can make calls.' },
     { key: 'leads', title: 'Leads', icon: '👥', module: 'leads', caps: ['leads.email'], calls: true },
-    { key: 'appointments', title: 'Demos', icon: '📅', module: 'appointments', caps: [] },
+    { key: 'appointments', title: 'Scheduler', icon: '📅', module: 'appointments', caps: [] },
     { key: 'mail', title: 'Mail Center & email campaigns', icon: '✉', module: 'mail', tabs: true, caps: ['mail.send', 'mail.send_transactional', 'mail.view_all', 'mail.configure'] },
     { key: 'social', title: 'Social Media Marketing', icon: '📣', module: 'social', caps: [] },
     { key: 'campaigns', title: 'AI Campaigns', icon: '🎯', module: 'campaigns', caps: [] },
@@ -350,8 +355,8 @@ export class MembersComponent implements OnInit {
     const email = this.inviteForm.email.trim();
     if (!email) return;
     this.busy = 'invite';
+    // No section list: they open every section; what they can do there comes from their designation.
     const body: any = { email, role: this.inviteForm.role };
-    if (!this.fullAccess(this.inviteForm.role)) body.modules = (this.data.modules || []).map((x: any) => x.key).filter((k: string) => this.inviteModules.has(k));
     this.http.post<any>(`${this.base}/invitations`, body).subscribe({
       next: r => {
         this.busy = '';
@@ -388,7 +393,7 @@ export class MembersComponent implements OnInit {
   changeRole(m: any, role: string): void {
     if (role === m.role) return;
     this.http.patch<any>(`${this.base}/members/${m.userId}`, { role }).subscribe({
-      next: () => { this.toast.emit(`${m.displayName || m.email} is now ${role}.`); this.load(); },
+      next: () => { this.toast.emit(`${m.displayName || m.email} is now ${this.roleLabel(role)}.`); this.load(); },
       error: e => { this.toast.emit(this.err(e)); this.load(); }
     });
   }

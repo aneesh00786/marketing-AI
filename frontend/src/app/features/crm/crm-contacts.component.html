@@ -1,6 +1,6 @@
 <div class="crm-stack" *ngIf="!detail">
   <div class="crm-toolbar">
-    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search name, email, phone or company…" aria-label="Search contacts" />
+    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search name, email, phone or customer…" aria-label="Search contacts" />
     <select class="hud-input" [(ngModel)]="status" (ngModelChange)="load(1)" aria-label="Filter by status">
       <option value="">All statuses</option>
       <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
@@ -19,7 +19,7 @@
 
   <div class="mx-table-wrap" *ngIf="contacts.length">
     <table class="mx-table">
-      <thead><tr><th>Name</th><th>Company</th><th>Phone</th><th>Status</th><th>Assigned to</th><th>Created</th></tr></thead>
+      <thead><tr><th>Name</th><th>Customer</th><th>Phone</th><th>Status</th><th>Assigned to</th><th>Created</th></tr></thead>
       <tbody>
         <tr *ngFor="let c of contacts">
           <td><button type="button" class="crm-row-link" (click)="open(c.id)">{{ c.fullName }}</button><span class="crm-sub">{{ c.email }}</span></td>
@@ -48,9 +48,9 @@
       <span class="mx-tag" [ngClass]="tone(detail.contact.status)">{{ detail.contact.status }}</span>
     </div>
     <div class="mx-actions">
-      <button *ngIf="canDeals" type="button" class="btn btn-secondary btn-sm" (click)="newDeal.emit(detail.contact)"><app-icon name="plus" [size]="15"></app-icon>New deal</button>
       <button *ngIf="canSupport" type="button" class="btn btn-secondary btn-sm" (click)="newTicket.emit(detail.contact)"><app-icon name="plus" [size]="15"></app-icon>New ticket</button>
       <button *ngIf="canManage" type="button" class="btn btn-secondary btn-sm" (click)="openForm(detail.contact)">Edit</button>
+      <button *ngIf="canDelete" type="button" class="btn btn-danger-soft btn-sm" (click)="remove()" [disabled]="busy">Delete</button>
     </div>
   </div>
 
@@ -58,7 +58,7 @@
     <dl class="crm-facts">
       <div><dt>Email</dt><dd>{{ detail.contact.email || '—' }}</dd></div>
       <div><dt>Phone</dt><dd>{{ detail.contact.phone || '—' }}<app-call-button [phone]="detail.contact.phone" [name]="detail.contact.fullName" [contactId]="detail.contact.id"></app-call-button></dd></div>
-      <div><dt>Company</dt><dd>
+      <div><dt>Customer</dt><dd>
         <button *ngIf="detail.contact.companyId; else noCompany" type="button" class="crm-row-link" (click)="openCompany.emit(detail.contact.companyId)">{{ detail.contact.companyName }}</button>
         <ng-template #noCompany>—</ng-template>
       </dd></div>
@@ -73,16 +73,6 @@
       <app-crm-activities parent="contacts" [parentId]="detail.contact.id" [canManage]="canManage"></app-crm-activities>
     </section>
     <div class="crm-stack">
-      <section class="mx-panel">
-        <h4 class="mx-subhead">Deals</h4>
-        <p class="muted small" *ngIf="!detail.deals.length">No deals for this contact.</p>
-        <ul class="crm-list" *ngIf="detail.deals.length">
-          <li *ngFor="let d of detail.deals">
-            <button type="button" class="crm-row-link" (click)="openDeal.emit(d.id)">{{ d.name }}</button>
-            <span class="mx-tag" [ngClass]="tone(d.stage)">{{ d.stage }}</span>
-          </li>
-        </ul>
-      </section>
       <section class="mx-panel">
         <h4 class="mx-subhead">Support tickets</h4>
         <p class="muted small" *ngIf="!detail.tickets.length">No tickets for this contact.</p>
@@ -114,7 +104,7 @@
       <label class="wide"><span>Full name <span class="req" aria-hidden="true">*</span></span><input class="hud-input" name="fullName" [(ngModel)]="form.fullName" maxlength="255" required /></label>
       <label>Email<input class="hud-input" type="email" name="email" [(ngModel)]="form.email" maxlength="255" /></label>
       <app-crm-phone-input [value]="form.phone" (valueChange)="form.phone = $event"></app-crm-phone-input>
-      <label>Company
+      <label>Customer
         <select class="hud-input" name="company" [(ngModel)]="form.companyId">
           <option [ngValue]="null">None</option>
           <option *ngFor="let c of companies" [ngValue]="c.id">{{ c.name }}</option>

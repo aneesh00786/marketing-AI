@@ -60,8 +60,10 @@
         <label>Due date<input class="hud-input" type="date" name="d" [(ngModel)]="fu.date" required /></label>
         <label>Due time<input class="hud-input" type="time" name="tm" [(ngModel)]="fu.time" /></label>
         <label>Assigned to<select class="hud-input" name="a" [(ngModel)]="fu.assignedUserId"><option [ngValue]="null">Me</option><option *ngFor="let m of members" [ngValue]="m.userId">{{ m.name }} ({{ m.role }})</option></select></label>
+        <label *ngIf="hasLength(fu.type)">Length<select class="hud-input" name="len" [(ngModel)]="fu.durationMinutes"><option [ngValue]="null">Usual ({{ fu.type === 'call' ? '30 min' : '1 hour' }})</option><option [ngValue]="15">15 min</option><option [ngValue]="30">30 min</option><option [ngValue]="45">45 min</option><option [ngValue]="60">1 hour</option><option [ngValue]="90">1½ hours</option><option [ngValue]="120">2 hours</option></select></label>
         <label>Reminder<select class="hud-input" name="r" [(ngModel)]="fu.reminderMinutes"><option [ngValue]="null">No reminder</option><option [ngValue]="0">At the due time</option><option [ngValue]="15">15 min before</option><option [ngValue]="30">30 min before</option><option [ngValue]="60">1 hour before</option><option [ngValue]="1440">1 day before</option></select></label>
         <label class="wide">Description<textarea class="hud-input" name="ds" rows="2" [(ngModel)]="fu.description" maxlength="5000"></textarea></label>
+        <p class="muted small wide">It also shows on the Scheduler calendar, for the person it is assigned to.</p>
         <div class="lf-form-actions wide"><button class="btn btn-primary btn-sm" type="submit" [disabled]="busy">Schedule</button><button class="btn btn-secondary btn-sm" type="button" (click)="form = null">Cancel</button></div>
       </form>
 

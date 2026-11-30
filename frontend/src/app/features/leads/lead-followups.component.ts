@@ -45,7 +45,9 @@ export class LeadFollowupsComponent implements OnInit {
   act: any = this.blankActivity();
   editing: { id: number; kind: 'followup' | 'note'; text?: string; dueAt?: string; notes?: string } | null = null;
 
-  readonly followupTypes = [['call', '📞 Phone call'], ['email', '✉ Email'], ['meeting', '🤝 Meeting'], ['whatsapp', '💬 WhatsApp'], ['sms', '📱 SMS'], ['general', '📌 General follow-up']];
+  readonly followupTypes = [['call', '📞 Phone call'], ['meeting', '🤝 Meeting'], ['demo', '🖥 Demo'], ['appointment', '📅 Appointment'], ['email', '✉ Email'], ['whatsapp', '💬 WhatsApp'], ['sms', '📱 SMS'], ['general', '📌 General follow-up']];
+  /** Types that take time on the calendar (the Scheduler shows their length). */
+  hasLength(type: string): boolean { return ['call', 'meeting', 'demo', 'appointment'].includes(type); }
   readonly activityTypes = [['meeting', '🤝 Meeting'], ['call', '📞 Call (made elsewhere)'], ['email', '✉ Email (sent elsewhere)'], ['whatsapp', '💬 WhatsApp'], ['sms', '📱 SMS'], ['general', '📌 Other']];
   readonly noteCategories = [['feedback', 'Customer feedback'], ['discussion', 'Discussion points'], ['requirements', 'Requirements'], ['objections', 'Objections'], ['internal', 'Internal remark'], ['next_steps', 'Next steps']];
   readonly filters = [['', 'Everything'], ['call', 'Calls'], ['email', 'Emails'], ['followup', 'Follow-ups'], ['note', 'Notes'], ['activity', 'Activities']];
@@ -103,7 +105,7 @@ export class LeadFollowupsComponent implements OnInit {
 
   private blankFollowup(): any {
     const d = new Date(Date.now() + 24 * 3600000);
-    return { title: '', type: 'call', description: '', assignedUserId: null, date: localDay(d), time: '10:00', priority: 'medium', reminderMinutes: 30 };
+    return { title: '', type: 'call', description: '', assignedUserId: null, date: localDay(d), time: '10:00', priority: 'medium', reminderMinutes: 30, durationMinutes: null as number | null };
   }
   private blankActivity(): any {
     const now = new Date();
@@ -124,6 +126,7 @@ export class LeadFollowupsComponent implements OnInit {
     this.send('POST', `${this.base}/followups`, {
       title: this.fu.title.trim(), type: this.fu.type, description: this.fu.description.trim() || null, priority: this.fu.priority,
       dueAt: this.localIso(this.fu.date, this.fu.time), reminderMinutes: this.fu.reminderMinutes === null ? null : Number(this.fu.reminderMinutes),
+      ...(this.hasLength(this.fu.type) && this.fu.durationMinutes ? { durationMinutes: Number(this.fu.durationMinutes) } : {}),
       ...(this.fu.assignedUserId ? { assignedUserId: Number(this.fu.assignedUserId) } : {})
     }, 'Follow-up scheduled.');
   }

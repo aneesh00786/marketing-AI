@@ -39,7 +39,24 @@ describe('MembersComponent: permissions panel', () => {
     http.expectOne(r => r.url.endsWith('/workspace/members')).flush(permData());
     fixture.detectChanges();
   });
-  afterEach(() => http.verify());
+  // The Designations section loads its own list; these tests are about members.
+  afterEach(() => { http.match(r => r.url.endsWith('/workspace/roles')).forEach(r => r.flush({ system: [], roles: [], catalog: [] })); http.verify(); });
+
+  it('the column and dropdowns say Designation and list Admin and the designations; the main user shows as Admin', () => {
+    expect(el().querySelector('thead')!.textContent).toContain('Designation');
+    expect(el().querySelector('thead')!.textContent).not.toContain('Role');
+    expect(el().querySelector('.invite-form')!.textContent).toContain('Designation');
+    const inviteOptions = Array.from(el().querySelectorAll('select[name=inviteRole] option')).map(o => o.textContent!.trim());
+    expect(inviteOptions).toEqual(['Admin', 'Marketing Manager', 'Approver', 'Member']);
+    expect(fixture.componentInstance.inviteForm.role).withContext('starts on a designation, not Admin').toBe('Member');
+    const owner = Array.from(el().querySelectorAll('tbody tr')).find(r => r.textContent!.includes('own@x.io'))!;
+    expect(owner.querySelector('select')).toBeNull();
+    expect(owner.textContent).toContain('Admin');
+    expect(owner.textContent).not.toContain('Workspace Owner');
+    const member = Array.from(el().querySelectorAll('tbody tr')).find(r => r.textContent!.includes('mem@x.io'))!;
+    expect(Array.from(member.querySelectorAll('select option')).map(o => o.textContent!.trim())).toEqual(['Admin', 'Marketing Manager', 'Approver', 'Member']);
+    expect(Array.from(member.querySelectorAll('select option')).map(o => (o as HTMLOptionElement).value)[0]).toBe('Workspace Admin');
+  });
 
   it('one Permissions column with what each member can do', () => {
     expect(el().querySelector('thead')!.textContent).toContain('Permissions');
@@ -123,7 +140,8 @@ describe('MembersComponent: Mail Center tabs', () => {
     http.expectOne(r => r.url.endsWith('/workspace/members')).flush(d(['inbox', 'campaigns']));
     fixture.detectChanges();
   });
-  afterEach(() => http.verify());
+  // The Designations section loads its own list; these tests are about members.
+  afterEach(() => { http.match(r => r.url.endsWith('/workspace/roles')).forEach(r => r.flush({ system: [], roles: [], catalog: [] })); http.verify(); });
 
   it('limited tabs show in the list; the panel ticks them under Mail Center and saves only the tabs that changed', async () => {
     const row = Array.from(el().querySelectorAll('tbody tr')).find(r => r.textContent!.includes('mem@x.io'))!;
@@ -202,17 +220,18 @@ describe('MembersComponent: section access', () => {
     http.expectOne(r => r.url.endsWith('/workspace/members')).flush(d());
     fixture.detectChanges();
   });
-  afterEach(() => http.verify());
+  // The Designations section loads its own list; these tests are about members.
+  afterEach(() => { http.match(r => r.url.endsWith('/workspace/roles')).forEach(r => r.flush({ system: [], roles: [], catalog: [] })); http.verify(); });
 
-  it('shows each member\'s sections and invites with the chosen sections', () => {
+  it('shows each member\'s sections; an invitation has no section list (the designation decides)', () => {
     const c = fixture.componentInstance;
     expect(c.accessText(c.data.members[0].modules)).toBe('All sections (role)');
     expect(c.accessText(c.data.members[1].modules)).toBe('Social media & social campaigns');
+    expect(fixture.nativeElement.textContent).not.toContain('Permissions: sections they can open');
     c.inviteForm = { email: 'new@x.io', role: 'Member' };
-    c.toggle(c.inviteModules, 'leads');
     c.invite();
     const req = http.expectOne(r => r.url.endsWith('/workspace/invitations'));
-    expect(req.request.body).toEqual({ email: 'new@x.io', role: 'Member', modules: ['social'] });
+    expect(req.request.body).toEqual({ email: 'new@x.io', role: 'Member' });
     req.flush({ invitation: { email: 'new@x.io' }, link: 'x', emailed: true });
     http.expectOne(r => r.url.endsWith('/workspace/members')).flush(d());
   });

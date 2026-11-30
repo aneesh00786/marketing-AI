@@ -4,9 +4,10 @@ import { FormsModule } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
 import { apiRoot } from '../../core/api-base';
 import { IconComponent } from '../../shared/icon.component';
+import { PlatformUsageComponent } from '../credits/platform-usage.component';
 
 const SEARCH_DELAY_MS = 300;
-type Tab = 'workspaces' | 'users' | 'activity';
+type Tab = 'workspaces' | 'users' | 'activity' | 'credits';
 
 const errorText = (e: any): string => e?.error?.error || e?.message || 'Request failed.';
 
@@ -18,7 +19,7 @@ const errorText = (e: any): string => e?.error?.error || e?.message || 'Request 
 @Component({
   selector: 'app-platform-admin',
   standalone: true,
-  imports: [CommonModule, FormsModule, IconComponent],
+  imports: [CommonModule, FormsModule, IconComponent, PlatformUsageComponent],
   templateUrl: './platform-admin.component.html',
   styleUrls: ['../command/command-center.component.css', '../mail/mail-ui.css', '../crm/crm-ui.css', './platform-admin.component.css']
 })
@@ -33,7 +34,8 @@ export class PlatformAdminComponent implements OnInit, OnDestroy {
   readonly tabs: { key: Tab; label: string; icon: string }[] = [
     { key: 'workspaces', label: 'Workspaces', icon: 'building' },
     { key: 'users', label: 'Users', icon: 'leads' },
-    { key: 'activity', label: 'Activity', icon: 'logs' }
+    { key: 'activity', label: 'Activity', icon: 'logs' },
+    { key: 'credits', label: 'Usage', icon: 'dashboard' }
   ];
   tab: Tab = 'workspaces';
   q = '';
@@ -132,6 +134,7 @@ export class PlatformAdminComponent implements OnInit, OnDestroy {
     this.tab = tab;
     this.detail = null;
     this.q = '';
+    if (tab === 'credits') return; // the Credits tab loads itself
     this.load();
   }
 

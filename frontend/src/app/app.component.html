@@ -310,7 +310,7 @@
   <!-- =================================================================== -->
   <ng-container *ngIf="currentRoute === 'crm'">
     @defer (on immediate) {
-      <app-crm class="hud-panel full-width-panel" [(section)]="crmSection" [resetKey]="crmResetKey" [access]="crmAccess" (toast)="showToast($event)"></app-crm>
+      <app-crm class="hud-panel full-width-panel" [(section)]="crmSection" [resetKey]="crmResetKey" [openLink]="crmOpen" [access]="crmAccess" (toast)="showToast($event)"></app-crm>
     }
   </ng-container>
 
@@ -384,7 +384,9 @@
     </div>
     <div class="lead-bulk-bar" *ngIf="canSelectAnyLead && leads.length" [class.idle]="!selectedLeadIds.size" role="region" aria-label="Selected leads">
       <b *ngIf="selectedLeadIds.size">{{ selectedLeadIds.size }} selected</b>
-      <span class="muted bulk-hint" *ngIf="!selectedLeadIds.size">☐ Tick leads (or the box at the top of the No. column for this page) to delete{{ leadCanManageAccess ? ' or assign' : '' }} several at once.</span>
+      <span class="muted small" *ngIf="selectedOffPage">({{ selectedOffPage }} on other pages, still ticked)</span>
+      <button class="link-btn" type="button" *ngIf="canSelectAllMatching" (click)="selectAllMatchingLeads()" [disabled]="selectingAllLeads">{{ selectingAllLeads ? 'Selecting…' : 'Select all ' + leadTotal + ' matching leads' }}</button>
+      <span class="muted bulk-hint" *ngIf="!selectedLeadIds.size">☐ Tick leads (or the box at the top of the No. column for this page) to delete{{ leadCanManageAccess ? ' or assign' : '' }} several at once. Ticks stay when you change page.</span>
       <span class="bulk-group" *ngIf="leadCanManageAccess && selectedLeadIds.size">
         <select class="hud-input" [(ngModel)]="bulkOwnerId" aria-label="Assign to">
           <option [ngValue]="null">Assign to…</option>
@@ -401,7 +403,7 @@
       <table class="data-table leads-table">
         <thead>
           <tr>
-            <th class="sl-cell freeze freeze-1"><label *ngIf="canSelectAnyLead" class="sel-all" title="Select all shown"><input type="checkbox" [checked]="allLeadsShownSelected" (change)="toggleAllShownLeads()" aria-label="Select all shown leads" /></label><span *ngIf="!canSelectAnyLead">#</span></th>
+            <th class="sl-cell freeze freeze-1"><label *ngIf="canSelectAnyLead" class="sel-all" title="Select all on this page"><input type="checkbox" [checked]="allLeadsShownSelected" [indeterminate]="someLeadsShownSelected" (change)="toggleAllShownLeads()" aria-label="Select all leads on this page" /></label><span *ngIf="!canSelectAnyLead">#</span></th>
             <th class="freeze freeze-2 freeze-edge">Contact</th>
             <th>Company</th>
             <th>Country</th>
@@ -653,6 +655,7 @@
   </section>
 
   <app-members *ngIf="currentRoute === 'members'" (toast)="showToast($event)"></app-members>
+  <app-ai-usage *ngIf="currentRoute === 'credits'" (toast)="showToast($event)"></app-ai-usage>
   <app-team-performance *ngIf="currentRoute === 'performance'" (openLead)="openFollowupLead($event)" (toast)="showToast($event)"></app-team-performance>
 
   <!-- =================================================================== -->
@@ -786,52 +789,9 @@
   <!-- =================================================================== -->
   <!-- TAB 7: APPOINTMENTS & DEMOS -->
   <!-- =================================================================== -->
-  <section *ngIf="currentRoute === 'appointments' && !legacyModules" class="hud-panel full-width-panel">
-    <div class="unavailable-box" role="status">
-      <h2>Not available in this workspace</h2>
-      <p>Demos and appointments currently work only in {{ legacyWorkspaceName }}. Switch workspace from the menu at the top to use them.</p>
-    </div>
-  </section>
-  <section *ngIf="currentRoute === 'appointments' && legacyModules" class="hud-panel full-width-panel">
-    <div class="panel-header">
-      <div>
-        <h2>Scheduled demos & appointments</h2>
-        <p class="subtitle">Calendar bookings and live technical walkthroughs for your digital products</p>
-      </div>
-      <div class="header-actions">
-        <button class="btn btn-primary" (click)="showBookingModal = true">+ Book Demo</button>
-      </div>
-    </div>
-
-    <div class="table-container full-table">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>ID</th>
-            <th>Customer / Company</th>
-            <th>Service / Demonstration</th>
-            <th>Date</th>
-            <th>Time</th>
-            <th>Notes</th>
-            <th>Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr *ngFor="let ap of appointments">
-            <td>#{{ ap.id }}</td>
-            <td><strong>{{ ap.customer_name }}</strong></td>
-            <td>{{ ap.service }}</td>
-            <td>{{ ap.date }}</td>
-            <td>{{ ap.time }}</td>
-            <td>{{ ap.notes || '—' }}</td>
-            <td><span class="chip active">{{ ap.status || 'Confirmed' }}</span></td>
-          </tr>
-          <tr *ngIf="appointments.length === 0">
-            <td colspan="7" class="empty-state">No appointments scheduled. Click "+ Book Demo".</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+  <!-- Scheduler: the calendar of demos, appointments, meetings, calls and tasks (every workspace). -->
+  <section *ngIf="currentRoute === 'appointments'" class="hud-panel full-width-panel">
+    <app-scheduler [openEventId]="schedulerOpen" (toast)="showToast($event)" (openLead)="navigate('leads'); openFollowupLead($event)"></app-scheduler>
   </section>
 
     </main>

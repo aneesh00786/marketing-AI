@@ -1,6 +1,6 @@
 <section class="crm-stack">
   <header class="mx-head">
-    <div><h2>Platform Admin</h2><p class="mx-desc">All workspaces, users and activity across the platform.</p></div>
+    <div><h2>Platform Admin</h2><p class="mx-desc">All workspaces, users, activity and usage across the platform.</p></div>
     <div class="mx-actions" *ngIf="tab === 'workspaces' && !detail">
       <button type="button" class="btn btn-primary btn-sm" (click)="openForm()"><app-icon name="plus" [size]="15"></app-icon>New workspace</button>
     </div>
@@ -193,6 +193,9 @@
   </ng-container>
 
   <!-- Activity -->
+  <!-- Usage (workspaces use their own AI accounts) -->
+  <app-platform-usage *ngIf="tab === 'credits'" (toast)="toast.emit($event)"></app-platform-usage>
+
   <ng-container *ngIf="tab === 'activity'">
     <div class="crm-toolbar">
       <select class="hud-input" [(ngModel)]="filters.workspaceId" (ngModelChange)="load()" aria-label="Filter by workspace">

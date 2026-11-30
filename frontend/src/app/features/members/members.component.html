@@ -2,7 +2,7 @@
   <div class="panel-header">
     <div>
       <h2>Members</h2>
-      <p class="subtitle">People with access to this workspace. Owners and Admins can invite, change roles and remove members.</p>
+      <p class="subtitle">People with access to this workspace and their designations. Owners and Admins can invite, change roles, create designations and remove members.</p>
     </div>
   </div>
 
@@ -14,24 +14,14 @@
       <label>Invite by email
         <input class="hud-input" type="email" name="inviteEmail" [(ngModel)]="inviteForm.email" required maxlength="255" placeholder="name@company.com" />
       </label>
-      <label>Role
+      <label>Designation
         <select class="hud-input" name="inviteRole" [(ngModel)]="inviteForm.role">
-          <option *ngFor="let r of assignableRoles" [value]="r">{{ r }}</option>
+          <option *ngFor="let r of assignableRoles" [value]="r">{{ roleLabel(r) }}</option>
         </select>
       </label>
-      <button class="btn btn-primary" type="submit" [disabled]="busy === 'invite' || !inviteForm.email.trim() || (!fullAccess(inviteForm.role) && !inviteModules.size)">{{ busy === 'invite' ? 'Inviting…' : 'Send invitation' }}</button>
-      <fieldset class="modules" *ngIf="data.modules?.length">
-        <legend>Permissions: sections they can open</legend>
-        <p class="muted small" *ngIf="fullAccess(inviteForm.role)">{{ inviteForm.role }}s always have access to every section.</p>
-        <ng-container *ngIf="!fullAccess(inviteForm.role)">
-          <label class="mod" *ngFor="let mod of data.modules" [class.on]="inviteModules.has(mod.key)" [title]="mod.description">
-            <input type="checkbox" [checked]="inviteModules.has(mod.key)" (change)="toggle(inviteModules, mod.key)" /> {{ mod.label }}
-          </label>
-          <p class="muted small">The role decides what they can do in a section (create, approve, publish, send); these choose which sections they see.</p>
-        </ng-container>
-      </fieldset>
+      <button class="btn btn-primary" type="submit" [disabled]="busy === 'invite' || !inviteForm.email.trim() || !inviteForm.role">{{ busy === 'invite' ? 'Inviting…' : 'Send invitation' }}</button>
     </form>
-    <p class="muted small" *ngIf="data.canManage">The invited person signs in (or creates an account) with that email address, then opens the invitation link. Links expire and work once.</p>
+    <p class="muted small" *ngIf="data.canManage">The invited person signs in (or creates an account) with that email address, then opens the invitation link. Links expire and work once. Their designation decides what they can do; to limit which sections they see, use Edit permissions after they join.</p>
 
     <div class="link-box" *ngIf="lastLink" role="status">
       <div><b>{{ lastLink.emailed ? 'Emailed to' : 'Not emailed — share this link with' }} {{ lastLink.email }}</b></div>
@@ -47,16 +37,16 @@
     <h3 class="sub">Members ({{ data.members.length }})</h3>
     <div class="table-wrap">
       <table class="tbl">
-        <thead><tr><th>Member</th><th>Role</th><th>Status</th><th>Joined</th><th>Permissions</th><th *ngIf="data.canManage"></th></tr></thead>
+        <thead><tr><th>Member</th><th>Designation</th><th>Status</th><th>Joined</th><th>Permissions</th><th *ngIf="data.canManage"></th></tr></thead>
         <tbody>
           <ng-container *ngFor="let m of data.members">
           <tr [class.dim]="m.status !== 'Active'">
             <td><b>{{ m.displayName || m.email }}</b><span class="you" *ngIf="m.isYou">You</span><div class="muted small">{{ m.email }}</div></td>
             <td>
-              <select *ngIf="canEdit(m); else roleText" class="hud-input sm" [ngModel]="m.role" (ngModelChange)="changeRole(m, $event)" [attr.aria-label]="'Role of ' + m.email">
-                <option *ngFor="let r of assignableRoles" [value]="r">{{ r }}</option>
+              <select *ngIf="canEdit(m) && m.role !== 'Workspace Owner'; else roleText" class="hud-input sm" [ngModel]="m.role" (ngModelChange)="changeRole(m, $event)" [attr.aria-label]="'Designation of ' + m.email">
+                <option *ngFor="let r of assignableRoles" [value]="r">{{ roleLabel(r) }}</option>
               </select>
-              <ng-template #roleText>{{ m.role }}</ng-template>
+              <ng-template #roleText>{{ roleLabel(m.role) }}</ng-template>
             </td>
             <td><span class="tag" [class.ok]="m.status === 'Active'">{{ m.status }}</span></td>
             <td>{{ m.joinedAt | date:'mediumDate' }}</td>
@@ -81,7 +71,7 @@
             <td [attr.colspan]="data.canManage ? 6 : 5">
               <div class="pm-head">
                 <b>Permissions for {{ m.displayName || m.email }}</b>
-                <span class="muted small">Role: {{ m.role }}. The role decides what they can do inside each section; these add to it.</span>
+                <span class="muted small">Designation: {{ roleLabel(m.role) }}. The designation decides what they can do inside each section; these add to it.</span>
               </div>
 
               <p class="muted small pm-note" *ngIf="m.modules?.fullAccessRole">{{ m.role }}s always open every section.</p>
@@ -161,7 +151,7 @@
                     <li class="pm-select">
                       <span class="pm-text">
                         <span class="pm-title">Access level</span>
-                        <small class="muted">Viewer only reads. Sales, Support and Manager can also make calls.</small>
+                        <small class="muted">Viewer only reads. Sales edits customers and contacts; Support and Manager also work support tickets. All but Viewer can make calls.</small>
                       </span>
                       <select class="hud-input sm" [(ngModel)]="perm!.crmRole" [disabled]="m.isYou" aria-label="CRM access level">
                         <option *ngFor="let r of data.crmRoles" [ngValue]="r">{{ r | titlecase }}</option>
@@ -194,11 +184,11 @@
       <h3 class="sub">Pending invitations ({{ data.invitations.length }})</h3>
       <div class="table-wrap" *ngIf="data.invitations.length; else noInvites">
         <table class="tbl">
-          <thead><tr><th>Email</th><th>Role</th><th>Sections</th><th>Invited by</th><th>Expires</th><th></th></tr></thead>
+          <thead><tr><th>Email</th><th>Designation</th><th>Sections</th><th>Invited by</th><th>Expires</th><th></th></tr></thead>
           <tbody>
             <tr *ngFor="let i of data.invitations">
               <td>{{ i.email }}</td>
-              <td>{{ i.role }}</td>
+              <td>{{ roleLabel(i.role) }}</td>
               <td class="muted small">{{ accessText(i.modules) }}</td>
               <td>{{ i.invitedBy || '—' }}</td>
               <td>{{ i.expiresAt | date:'medium' }}</td>
@@ -214,5 +204,7 @@
       </div>
       <ng-template #noInvites><p class="muted small">No pending invitations.</p></ng-template>
     </ng-container>
+
+    <app-designations [canManage]="data.canManage" (changed)="load()" (toast)="toast.emit($event)"></app-designations>
   </ng-container>
 </section>

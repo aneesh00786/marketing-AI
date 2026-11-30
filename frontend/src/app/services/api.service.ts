@@ -162,6 +162,10 @@ export class ApiService {
   getLeads(params: Record<string, any> = {}): Observable<any> {
     return this.http.get(`${this.baseUrl}/leads`, { params });
   }
+  /** Ids of every lead matching the list filters that this person may tick (for "Select all matching"). */
+  getLeadIds(params: Record<string, any> = {}): Observable<any> {
+    return this.http.get(`${this.baseUrl}/leads/ids`, { params });
+  }
 
   /** The bell: my notifications (newest first) and how many are unread. */
   getNotifications(): Observable<any> { return this.http.get(`${this.baseUrl}/notifications`); }
@@ -233,6 +237,14 @@ export class ApiService {
   /** Voice agent readiness (key, agent, remaining ElevenLabs credits). Never starts a call. */
   getVoiceStatus(): Observable<any> {
     return this.http.get(`${this.baseUrl}/voice/status`, { headers: this.getHeaders() });
+  }
+
+  /** A Mark conversation started / ended: its minutes are read from the workspace's ElevenLabs account. */
+  voiceSessionStarted(conversationId: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/voice/sessions`, { conversationId });
+  }
+  voiceSessionEnded(conversationId: string): Observable<any> {
+    return this.http.post(`${this.baseUrl}/voice/sessions/${encodeURIComponent(conversationId)}/end`, {});
   }
 
   getVoiceSignedUrl(): Observable<any> {

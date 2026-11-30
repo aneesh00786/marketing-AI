@@ -7,7 +7,7 @@ const SEARCH_DELAY_MS = 300;
 const OPTIONS = 50;
 
 /**
- * A searchable contact box for the deal and ticket forms. A choice sets the contact and clearing
+ * A searchable contact box for the ticket form. A choice sets the contact and clearing
  * it removes the contact. Text that matches nobody emits `unmatched`, so the form can refuse it.
  */
 @Component({
@@ -15,7 +15,7 @@ const OPTIONS = 50;
   standalone: true,
   imports: [CommonModule, FormsModule],
   template: `
-    <label>Contact
+    <label>Reported by (contact)
       <input class="hud-input" name="contactSearch" [attr.list]="listId" [(ngModel)]="text" (ngModelChange)="onText()" placeholder="Search contacts…" autocomplete="off" />
     </label>
     <datalist [id]="listId"><option *ngFor="let c of options" [value]="label(c)"></option></datalist>

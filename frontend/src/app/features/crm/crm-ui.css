@@ -52,3 +52,7 @@ button.crm-stat:focus-visible { outline: 2px solid var(--accent); outline-offset
 @media (max-width: 560px) { .crm-form { grid-template-columns: 1fr; } }
 .crm-issue { margin: 0; font-size: 0.88rem; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .crm-ticket-controls { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+
+/* Delete (Managers): a quiet red button, so it is never mistaken for the main action */
+.btn.btn-danger-soft { background: var(--danger-soft); color: var(--danger-text); border: 1px solid rgba(239, 68, 68, 0.35); }
+.btn.btn-danger-soft:hover:not(:disabled) { background: var(--danger-text); color: #fff; }

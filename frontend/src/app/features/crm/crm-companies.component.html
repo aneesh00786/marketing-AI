@@ -1,36 +1,45 @@
 <div class="crm-stack" *ngIf="!detail">
   <div class="crm-toolbar">
-    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search companies…" aria-label="Search companies" />
-    <button *ngIf="canManage" type="button" class="btn btn-primary btn-sm" (click)="openForm()"><app-icon name="plus" [size]="15"></app-icon>New company</button>
+    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search customers…" aria-label="Search customers" />
+    <button *ngIf="canManage" type="button" class="btn btn-primary btn-sm" (click)="openForm()"><app-icon name="plus" [size]="15"></app-icon>New customer</button>
   </div>
 
   <p class="mx-callout error" *ngIf="error" role="alert">{{ error }} <button type="button" class="link-btn" (click)="load()">Try again</button></p>
   <p class="muted small" *ngIf="loading && !companies.length">Loading…</p>
-  <p class="mx-empty" *ngIf="!loading && !error && !companies.length">{{ q ? 'No companies match.' : 'No companies yet. Add one to group its contacts, deals and tickets.' }}</p>
+  <p class="mx-empty" *ngIf="!loading && !error && !companies.length">{{ q ? 'No customers match.' : 'No customers yet. Add one to log their issues and keep their contacts together.' }}</p>
 
   <div class="mx-table-wrap" *ngIf="companies.length">
     <table class="mx-table">
-      <thead><tr><th>Company</th><th>Website</th><th>Industry</th><th class="num">Contacts</th></tr></thead>
+      <thead><tr><th>Customer</th><th class="num">Open tickets</th><th>Industry</th><th>Website</th><th class="num">Contacts</th></tr></thead>
       <tbody>
         <tr *ngFor="let c of companies">
           <td><button type="button" class="crm-row-link" (click)="open(c.id)">{{ c.name }}</button></td>
-          <td><a *ngIf="c.website; else none" [href]="c.website" target="_blank" rel="noopener noreferrer">{{ c.website }}</a><ng-template #none>—</ng-template></td>
+          <td class="num"><span class="mx-tag" [class.warn]="c.openTickets > 0">{{ c.openTickets | number }}</span></td>
           <td>{{ c.industry || '—' }}</td>
+          <td><a *ngIf="c.website; else none" [href]="c.website" target="_blank" rel="noopener noreferrer">{{ c.website }}</a><ng-template #none>—</ng-template></td>
           <td class="num">{{ c.contactCount | number }}</td>
         </tr>
       </tbody>
     </table>
   </div>
-  <p class="muted small" *ngIf="truncated">Showing the first 500 companies. Search to find others.</p>
+  <div class="crm-pager" *ngIf="page > 1 || hasMore">
+    <button type="button" class="btn btn-secondary btn-sm" (click)="load(page - 1)" [disabled]="page <= 1 || loading">← Previous</button>
+    <span class="muted small">Page {{ page }} · {{ total | number }} customers</span>
+    <button type="button" class="btn btn-secondary btn-sm" (click)="load(page + 1)" [disabled]="!hasMore || loading">Next →</button>
+  </div>
 </div>
 
 <div class="crm-stack" *ngIf="detail">
   <div class="crm-detail-head">
     <div class="crm-detail-title">
-      <button type="button" class="btn btn-secondary btn-sm" (click)="back()">← Companies</button>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="back()">← Customers</button>
       <h3>{{ detail.company.name }}</h3>
     </div>
-    <div class="mx-actions"><button *ngIf="canManage" type="button" class="btn btn-secondary btn-sm" (click)="openForm(detail.company)">Edit</button></div>
+    <div class="mx-actions">
+      <button *ngIf="canSupport" type="button" class="btn btn-primary btn-sm" (click)="newTicket.emit({ id: detail.company.id, name: detail.company.name })"><app-icon name="plus" [size]="15"></app-icon>New ticket</button>
+      <button *ngIf="canManage" type="button" class="btn btn-secondary btn-sm" (click)="openForm(detail.company)">Edit</button>
+      <button *ngIf="canDelete" type="button" class="btn btn-danger-soft btn-sm" (click)="remove()" [disabled]="busy">Delete</button>
+    </div>
   </div>
   <section class="mx-panel">
     <dl class="crm-facts">
@@ -47,32 +56,22 @@
     </section>
     <div class="crm-stack">
       <section class="mx-panel">
+        <h4 class="mx-subhead">Support tickets<span class="muted small" *ngIf="detail.ticketTotal > detail.tickets.length"> · newest {{ detail.tickets.length }} of {{ detail.ticketTotal }}</span></h4>
+        <p class="muted small" *ngIf="!detail.tickets.length">No tickets for this customer.</p>
+        <ul class="crm-list" *ngIf="detail.tickets.length">
+          <li *ngFor="let t of detail.tickets">
+            <div><button type="button" class="crm-row-link" (click)="openTicket.emit(t.id)">{{ t.subject }}</button><span class="crm-sub">#{{ t.id }} · {{ t.priority }} priority</span></div>
+            <span class="mx-tag" [ngClass]="tone(t.status)">{{ t.status }}</span>
+          </li>
+        </ul>
+      </section>
+      <section class="mx-panel">
         <h4 class="mx-subhead">Contacts</h4>
-        <p class="muted small" *ngIf="!detail.contacts.length">No contacts at this company.</p>
+        <p class="muted small" *ngIf="!detail.contacts.length">No contacts at this customer.</p>
         <ul class="crm-list" *ngIf="detail.contacts.length">
           <li *ngFor="let c of detail.contacts">
             <div><button type="button" class="crm-row-link" (click)="openContact.emit(c.id)">{{ c.fullName }}</button><span class="crm-sub">{{ c.email }}</span></div>
             <span class="mx-tag" [ngClass]="tone(c.status)">{{ c.status }}</span>
-          </li>
-        </ul>
-      </section>
-      <section class="mx-panel">
-        <h4 class="mx-subhead">Deals</h4>
-        <p class="muted small" *ngIf="!detail.deals.length">No deals for this company.</p>
-        <ul class="crm-list" *ngIf="detail.deals.length">
-          <li *ngFor="let d of detail.deals">
-            <button type="button" class="crm-row-link" (click)="openDeal.emit(d.id)">{{ d.name }}</button>
-            <span class="mx-tag" [ngClass]="tone(d.stage)">{{ d.stage }}</span>
-          </li>
-        </ul>
-      </section>
-      <section class="mx-panel">
-        <h4 class="mx-subhead">Support tickets</h4>
-        <p class="muted small" *ngIf="!detail.tickets.length">No tickets for this company.</p>
-        <ul class="crm-list" *ngIf="detail.tickets.length">
-          <li *ngFor="let t of detail.tickets">
-            <button type="button" class="crm-row-link" (click)="openTicket.emit(t.id)">{{ t.subject }}</button>
-            <span class="mx-tag" [ngClass]="tone(t.status)">{{ t.status }}</span>
           </li>
         </ul>
       </section>
@@ -82,9 +81,9 @@
 
 <div class="crm-backdrop" *ngIf="form" (click)="form = null">
   <form class="crm-dialog" role="dialog" aria-modal="true" aria-labelledby="crm-company-title" (click)="$event.stopPropagation()" (ngSubmit)="save()">
-    <h3 id="crm-company-title">{{ form.id ? 'Edit company' : 'New company' }}</h3>
+    <h3 id="crm-company-title">{{ form.id ? 'Edit customer' : 'New customer' }}</h3>
     <div class="crm-form">
-      <label class="wide"><span>Company name <span class="req" aria-hidden="true">*</span></span><input class="hud-input" name="name" [(ngModel)]="form.name" maxlength="255" required /></label>
+      <label class="wide"><span>Customer name <span class="req" aria-hidden="true">*</span></span><input class="hud-input" name="name" [(ngModel)]="form.name" maxlength="255" required /></label>
       <label>Website<input class="hud-input" name="website" [(ngModel)]="form.website" maxlength="500" placeholder="example.com" /></label>
       <label>Industry<input class="hud-input" name="industry" [(ngModel)]="form.industry" maxlength="100" /></label>
       <label>Email<input class="hud-input" type="email" name="email" [(ngModel)]="form.email" maxlength="255" /></label>

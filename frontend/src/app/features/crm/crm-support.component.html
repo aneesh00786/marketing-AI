@@ -1,15 +1,15 @@
 <div class="crm-stack" *ngIf="!detail">
   <div class="crm-toolbar">
-    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search subject, contact or company…" aria-label="Search tickets" />
-    <select class="hud-input" [(ngModel)]="status" (ngModelChange)="load()" aria-label="Filter by status">
+    <input class="hud-input grow" type="search" [(ngModel)]="q" (ngModelChange)="onSearch()" placeholder="Search subject, customer or contact…" aria-label="Search tickets" />
+    <select class="hud-input" [(ngModel)]="status" (ngModelChange)="load(1)" aria-label="Filter by status">
       <option value="">All statuses</option>
       <option *ngFor="let s of statuses" [value]="s">{{ s }}</option>
     </select>
-    <select class="hud-input" [(ngModel)]="priority" (ngModelChange)="load()" aria-label="Filter by priority">
+    <select class="hud-input" [(ngModel)]="priority" (ngModelChange)="load(1)" aria-label="Filter by priority">
       <option value="">All priorities</option>
       <option *ngFor="let p of priorities" [value]="p">{{ p }}</option>
     </select>
-    <select class="hud-input" [(ngModel)]="assignedTo" (ngModelChange)="load()" aria-label="Filter by team member">
+    <select class="hud-input" [(ngModel)]="assignedTo" (ngModelChange)="load(1)" aria-label="Filter by team member">
       <option value="">Everyone</option>
       <option value="none">Unassigned</option>
       <option *ngFor="let t of team" [value]="t.id">{{ t.name }}</option>
@@ -19,16 +19,16 @@
 
   <p class="mx-callout error" *ngIf="error" role="alert">{{ error }} <button type="button" class="link-btn" (click)="load()">Try again</button></p>
   <p class="muted small" *ngIf="loading && !tickets.length">Loading…</p>
-  <p class="mx-empty" *ngIf="!loading && !error && !tickets.length">{{ q || status || priority || assignedTo ? 'No tickets match.' : 'No support tickets yet.' }}</p>
+  <p class="mx-empty" *ngIf="!loading && !error && !tickets.length">{{ q || status || priority || assignedTo ? 'No tickets match.' : 'No support tickets yet. Log a customer\'s issue with New ticket.' }}</p>
 
   <div class="mx-table-wrap" *ngIf="tickets.length">
     <table class="mx-table">
-      <thead><tr><th>Subject</th><th>Contact</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Created</th><th></th></tr></thead>
+      <thead><tr><th>Subject</th><th>Customer</th><th>Priority</th><th>Status</th><th>Assigned to</th><th>Created</th><th></th></tr></thead>
       <tbody>
         <!-- The whole row opens the ticket; a click on either button bubbles up to it. -->
         <tr *ngFor="let t of tickets" class="crm-click-row" (click)="open(t.id)">
           <td><button type="button" class="crm-row-link">{{ t.subject }}</button><span class="crm-sub">#{{ t.id }}</span></td>
-          <td>{{ t.contactName || '—' }}<span class="crm-sub">{{ t.companyName }}</span></td>
+          <td>{{ t.companyName || 'No customer yet' }}<span class="crm-sub">{{ t.contactName }}</span></td>
           <td><span class="mx-tag" [ngClass]="tone(t.priority)">{{ t.priority }}</span></td>
           <td><span class="mx-tag" [ngClass]="tone(t.status)">{{ t.status }}</span></td>
           <td>{{ t.assigneeName || '—' }}</td>
@@ -38,20 +38,27 @@
       </tbody>
     </table>
   </div>
-  <p class="muted small" *ngIf="truncated">Showing the newest 500 tickets.</p>
+  <div class="crm-pager" *ngIf="page > 1 || hasMore">
+    <button type="button" class="btn btn-secondary btn-sm" (click)="load(page - 1)" [disabled]="page <= 1 || loading">← Newer</button>
+    <span class="muted small">Page {{ page }} · {{ total | number }} tickets</span>
+    <button type="button" class="btn btn-secondary btn-sm" (click)="load(page + 1)" [disabled]="!hasMore || loading">Older →</button>
+  </div>
 </div>
 
 <div class="crm-stack" *ngIf="detail">
   <div class="crm-detail-head">
     <div class="crm-detail-title">
-      <button type="button" class="btn btn-secondary btn-sm" (click)="back()">← Support</button>
+      <button type="button" class="btn btn-secondary btn-sm" (click)="back()">← Support tickets</button>
       <h3>{{ detail.subject }}</h3>
       <span class="mx-tag" [ngClass]="tone(detail.status)">{{ detail.status }}</span>
       <span class="mx-tag" [ngClass]="tone(detail.priority)">{{ detail.priority }} priority</span>
     </div>
-    <div class="mx-actions" *ngIf="canSupport">
-      <button *ngIf="detail.status !== 'Closed'" type="button" class="btn btn-primary btn-sm" (click)="update({ status: 'Closed' })">Close ticket</button>
-      <button *ngIf="detail.status === 'Closed'" type="button" class="btn btn-secondary btn-sm" (click)="update({ status: 'Open' })">Reopen ticket</button>
+    <div class="mx-actions" *ngIf="canSupport || canDelete">
+      <ng-container *ngIf="canSupport">
+        <button *ngIf="detail.status !== 'Closed'" type="button" class="btn btn-primary btn-sm" (click)="update({ status: 'Closed' })">Close ticket</button>
+        <button *ngIf="detail.status === 'Closed'" type="button" class="btn btn-secondary btn-sm" (click)="update({ status: 'Open' })">Reopen ticket</button>
+      </ng-container>
+      <button *ngIf="canDelete" type="button" class="btn btn-danger-soft btn-sm" (click)="remove()" [disabled]="busy">Delete</button>
     </div>
   </div>
 
@@ -70,15 +77,19 @@
 
   <section class="mx-panel">
     <dl class="crm-facts">
-      <div><dt>Contact</dt><dd>
+      <div><dt>Customer</dt><dd>
+        <button *ngIf="detail.companyId; else noCompany" type="button" class="crm-row-link" (click)="openCompany.emit(detail.companyId)">{{ detail.companyName }}</button>
+        <ng-template #noCompany><span class="mx-tag warn">No customer yet</span></ng-template>
+        <select *ngIf="!detail.companyId && canSupport" class="hud-input" [ngModel]="null" (ngModelChange)="update({ companyId: $event })" (focus)="loadCustomers()" aria-label="Choose the customer">
+          <option [ngValue]="null" disabled>Choose the customer…</option>
+          <option *ngFor="let c of companies" [ngValue]="c.id">{{ c.name }}</option>
+        </select>
+      </dd></div>
+      <div><dt>Reported by</dt><dd>
         <button *ngIf="detail.contactId; else noContact" type="button" class="crm-row-link" (click)="openContact.emit(detail.contactId)">{{ detail.contactName }}</button>
         <ng-template #noContact>—</ng-template>
         <span class="crm-sub" *ngIf="detail.contactEmail">{{ detail.contactEmail }}</span>
         <span class="crm-sub" *ngIf="detail.contactPhone">{{ detail.contactPhone }}<app-call-button [phone]="detail.contactPhone" [name]="detail.contactName" [contactId]="detail.contactId"></app-call-button></span>
-      </dd></div>
-      <div><dt>Company</dt><dd>
-        <button *ngIf="detail.companyId; else noCompany" type="button" class="crm-row-link" (click)="openCompany.emit(detail.companyId)">{{ detail.companyName }}</button>
-        <ng-template #noCompany>—</ng-template>
       </dd></div>
       <div><dt>Assigned to</dt><dd>{{ detail.assigneeName || 'Unassigned' }}</dd></div>
       <div><dt>Created</dt><dd>{{ detail.createdAt | date:'MMM d, y' }}<span class="crm-sub" *ngIf="detail.createdBy">{{ detail.createdBy }}</span></dd></div>
@@ -98,13 +109,13 @@
     <div class="crm-form">
       <label class="wide"><span>Subject <span class="req" aria-hidden="true">*</span></span><input class="hud-input" name="subject" [(ngModel)]="form.subject" maxlength="255" required /></label>
       <label class="wide"><span>Issue <span class="req" aria-hidden="true">*</span></span><textarea class="hud-textarea" name="description" rows="4" [(ngModel)]="form.description" maxlength="10000" required></textarea></label>
-      <app-crm-contact-input [contactId]="form.contactId" [contactName]="form.contactName" (contactIdChange)="form.contactId = $event" (unmatched)="contactUnmatched = $event"></app-crm-contact-input>
-      <label>Company
+      <label class="wide"><span>Customer <span class="req" aria-hidden="true">*</span></span>
         <select class="hud-input" name="company" [(ngModel)]="form.companyId">
-          <option [ngValue]="null">None, or the contact's company</option>
+          <option [ngValue]="null">Choose the customer (or pick a contact below)</option>
           <option *ngFor="let c of companies" [ngValue]="c.id">{{ c.name }}</option>
         </select>
       </label>
+      <app-crm-contact-input [contactId]="form.contactId" [contactName]="form.contactName" (contactIdChange)="form.contactId = $event" (unmatched)="contactUnmatched = $event"></app-crm-contact-input>
       <label>Priority
         <select class="hud-input" name="priority" [(ngModel)]="form.priority"><option *ngFor="let p of priorities" [value]="p">{{ p }}</option></select>
       </label>

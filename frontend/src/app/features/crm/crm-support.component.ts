@@ -9,7 +9,10 @@ import { CallButtonComponent } from '../../shared/calling/call-button.component'
 
 const SEARCH_DELAY_MS = 300;
 
-/** Basic internal support tickets. Staff enter and work them; nothing is sent to the customer. */
+/**
+ * Customer support tickets: each issue is logged under the customer it is for (and, optionally, the contact who
+ * reported it), assigned, and worked to Resolved. Staff enter and work them; nothing is sent to the customer.
+ */
 @Component({
   selector: 'app-crm-support',
   standalone: true,
@@ -19,10 +22,12 @@ const SEARCH_DELAY_MS = 300;
 })
 export class CrmSupportComponent implements OnInit, OnDestroy {
   @Input() canSupport = false;
+  /** Managers: delete a ticket with its history. */
+  @Input() canDelete = false;
   @Input() set openId(id: number | null) { if (id) this.open(id); }
   @Input() set reset(_: number) { this.detail = null; }
-  /** A contact to start a new ticket for, from the contact's page. */
-  @Input() set prefillContact(c: any) { if (c) this.openForm(c); }
+  /** Start a new ticket from a customer's page ({ customer }) or a contact's page ({ contact }). */
+  @Input() set prefill(p: any) { if (p) this.openForm(p.contact || null, p.customer || null); }
   @Output() openContact = new EventEmitter<number>();
   @Output() openCompany = new EventEmitter<number>();
   @Output() toast = new EventEmitter<string>();
@@ -33,7 +38,10 @@ export class CrmSupportComponent implements OnInit, OnDestroy {
   priorities = ['Low', 'Medium', 'High'];
   team: any[] = [];
   companies: any[] = [];
-  truncated = false;
+  total = 0;
+  page = 1;
+  readonly pageSize = 50;
+  get hasMore(): boolean { return this.page * this.pageSize < this.total; }
   q = '';
   status = '';
   priority = '';
@@ -63,15 +71,16 @@ export class CrmSupportComponent implements OnInit, OnDestroy {
 
   onSearch(): void {
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.load(), SEARCH_DELAY_MS);
+    this.timer = setTimeout(() => this.load(1), SEARCH_DELAY_MS);
   }
 
-  load(): void {
+  load(page = this.page): void {
     const mine = ++this.seq;
+    this.page = page;
     this.loading = true;
     this.error = '';
-    this.api.tickets({ q: this.q.trim(), status: this.status, priority: this.priority, assignedTo: this.assignedTo }).subscribe({
-      next: r => { if (mine !== this.seq) return; this.loading = false; this.tickets = r.tickets; this.statuses = r.statuses; this.priorities = r.priorities; this.truncated = r.truncated; },
+    this.api.tickets({ q: this.q.trim(), status: this.status, priority: this.priority, assignedTo: this.assignedTo, page, limit: this.pageSize }).subscribe({
+      next: r => { if (mine !== this.seq) return; this.loading = false; this.tickets = r.tickets; this.statuses = r.statuses; this.priorities = r.priorities; this.total = r.total ?? r.tickets.length; },
       error: e => { if (mine !== this.seq) return; this.loading = false; this.tickets = []; this.error = errorText(e); }
     });
   }
@@ -81,6 +90,16 @@ export class CrmSupportComponent implements OnInit, OnDestroy {
   }
 
   back(): void { this.detail = null; this.load(); }
+
+  remove(): void {
+    const t = this.detail;
+    if (!t || !confirm(`Delete ticket #${t.id} "${t.subject}" with its notes and history? This cannot be undone.`)) return;
+    this.busy = true;
+    this.api.deleteTicket(t.id).subscribe({
+      next: () => { this.busy = false; this.toast.emit(`Ticket #${t.id} was deleted.`); this.back(); },
+      error: e => { this.busy = false; this.toast.emit(errorText(e)); }
+    });
+  }
 
   /** Status, priority or assignee from the ticket page. A refusal shows why and keeps the old value. */
   update(change: any): void {
@@ -92,10 +111,17 @@ export class CrmSupportComponent implements OnInit, OnDestroy {
     });
   }
 
-  openForm(contact: any = null): void {
+  openForm(contact: any = null, customer: { id: number; name: string } | null = null): void {
     this.formError = '';
     this.contactUnmatched = false;
-    this.form = { subject: '', description: '', contactId: contact?.id ?? null, contactName: contact?.fullName ?? null, companyId: contact?.companyId ?? null, priority: 'Medium', assignedTo: null };
+    this.form = { subject: '', description: '', contactId: contact?.id ?? null, contactName: contact?.fullName ?? null,
+      companyId: customer?.id ?? contact?.companyId ?? null, priority: 'Medium', assignedTo: null };
+    this.loadCustomers();
+  }
+
+  /** Customers for the pickers (new ticket, and an old ticket that has none yet). */
+  loadCustomers(): void {
+    if (this.companies.length) return;
     this.api.companies().subscribe({ next: r => this.companies = r.companies, error: () => {} });
   }
 
@@ -104,7 +130,8 @@ export class CrmSupportComponent implements OnInit, OnDestroy {
     if (!body.subject.trim()) { this.formError = 'Enter a subject.'; return; }
     if (!body.description.trim()) { this.formError = 'Describe the issue.'; return; }
     if (this.contactUnmatched) { this.formError = 'Choose a contact from the list, or leave it empty.'; return; }
-    // Left out when not chosen, so the server can use the contact's company.
+    // Every ticket is for a customer: the one chosen, or the contact's (the server checks they match).
+    if (body.companyId === null && !body.contactId) { this.formError = 'Choose the customer this issue is for.'; return; }
     if (body.companyId === null) delete body.companyId;
     this.busy = true;
     this.formError = '';

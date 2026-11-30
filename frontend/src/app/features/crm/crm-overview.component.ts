@@ -13,15 +13,29 @@ import { CrmApiService, CrmSection, errorText } from './crm-api.service';
       <p class="muted small" *ngIf="!data && !error">Loading…</p>
       <ng-container *ngIf="data">
         <div class="crm-stats">
-          <button type="button" class="crm-stat" (click)="openSection.emit('contacts')"><span>Contacts</span><b>{{ data.totalContacts | number }}</b></button>
-          <button type="button" class="crm-stat" (click)="openSection.emit('companies')"><span>Companies</span><b>{{ data.totalCompanies | number }}</b></button>
-          <button type="button" class="crm-stat" (click)="openSection.emit('deals')"><span>Active deals</span><b>{{ data.activeDeals | number }}</b></button>
-          <button type="button" class="crm-stat" (click)="openSection.emit('deals')"><span>Pipeline value</span><b>{{ data.pipelineValue | number:'1.0-2' }}</b></button>
           <button type="button" class="crm-stat" (click)="openSection.emit('support')"><span>Open tickets</span><b>{{ data.openTickets | number }}</b></button>
+          <button type="button" class="crm-stat" (click)="openSection.emit('support')"><span>High priority</span><b>{{ data.highPriorityTickets | number }}</b></button>
+          <button type="button" class="crm-stat" (click)="openSection.emit('support')"><span>Not assigned</span><b>{{ data.unassignedTickets | number }}</b></button>
+          <button type="button" class="crm-stat" (click)="openSection.emit('companies')"><span>Customers</span><b>{{ data.totalCustomers | number }}</b></button>
+          <button type="button" class="crm-stat" (click)="openSection.emit('contacts')"><span>Contacts</span><b>{{ data.totalContacts | number }}</b></button>
         </div>
+        <p class="mx-callout warn" *ngIf="data.ticketsWithoutCustomer" role="status">{{ data.ticketsWithoutCustomer }} open ticket{{ data.ticketsWithoutCustomer === 1 ? ' has' : 's have' }} no customer yet (made before tickets needed one). Open {{ data.ticketsWithoutCustomer === 1 ? 'it' : 'them' }} and choose the customer.</p>
+        <section class="mx-panel">
+          <h3 class="mx-subhead">My follow-up tasks</h3>
+          <p class="mx-empty" *ngIf="!data.myTasks?.length">No open follow-up tasks. Add one on a ticket, customer or contact; the bell reminds you when it is due.</p>
+          <ul class="crm-list" *ngIf="data.myTasks?.length">
+            <li *ngFor="let a of data.myTasks">
+              <div>
+                <span class="mx-tag" [ngClass]="taskTone(a.dueDate)">{{ a.dueDate ? (isOverdue(a.dueDate) ? 'Overdue · ' : 'Due ') + dayLabel(a.dueDate) : 'No date' }}</span>
+                <button *ngIf="a.subject" type="button" class="crm-row-link" (click)="openRecord.emit(a)">{{ a.subject }}</button>
+                <span class="crm-sub">{{ a.body | slice:0:140 }}{{ a.body.length > 140 ? '…' : '' }}</span>
+              </div>
+            </li>
+          </ul>
+        </section>
         <section class="mx-panel">
           <h3 class="mx-subhead">Recent activities</h3>
-          <p class="mx-empty" *ngIf="!data.recentActivities.length">No activity yet. Notes, follow-up tasks and updates on your records appear here.</p>
+          <p class="mx-empty" *ngIf="!data.recentActivities.length">No activity yet. Notes, follow-up tasks and ticket updates appear here.</p>
           <ul class="crm-list" *ngIf="data.recentActivities.length">
             <li *ngFor="let a of data.recentActivities">
               <div>
@@ -41,7 +55,7 @@ import { CrmApiService, CrmSection, errorText } from './crm-api.service';
 })
 export class CrmOverviewComponent implements OnInit {
   @Output() openSection = new EventEmitter<CrmSection>();
-  /** An activity, whose contactId, companyId, dealId or ticketId says what to open. */
+  /** An activity, whose contactId, companyId or ticketId says what to open. */
   @Output() openRecord = new EventEmitter<any>();
 
   data: any = null;
@@ -50,6 +64,13 @@ export class CrmOverviewComponent implements OnInit {
   constructor(private api: CrmApiService) {}
 
   ngOnInit(): void { this.load(); }
+
+  /** Due dates are calendar days: compared with today where the viewer is. */
+  private today(): string { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+  isOverdue(day: string): boolean { return day < this.today(); }
+  /** "Nov 15" from "2026-11-15", without a time zone shift. */
+  dayLabel(day: string): string { return new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }); }
+  taskTone(day: string | null): string { return !day ? '' : this.isOverdue(day) ? 'bad' : day === this.today() ? 'warn' : 'info'; }
 
   load(): void {
     this.error = '';

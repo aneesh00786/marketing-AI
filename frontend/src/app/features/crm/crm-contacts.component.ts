@@ -20,14 +20,13 @@ const SEARCH_DELAY_MS = 300;
 })
 export class CrmContactsComponent implements OnInit, OnDestroy {
   @Input() canManage = false;
-  @Input() canDeals = false;
+  /** Managers: delete a contact (also erases their call details). */
+  @Input() canDelete = false;
   @Input() canSupport = false;
   @Input() set openId(id: number | null) { if (id) this.open(id); }
   /** Changes when the section is asked for again: back to the list. */
   @Input() set reset(_: number) { this.detail = null; }
-  @Output() newDeal = new EventEmitter<any>();
   @Output() newTicket = new EventEmitter<any>();
-  @Output() openDeal = new EventEmitter<number>();
   @Output() openTicket = new EventEmitter<number>();
   @Output() openCompany = new EventEmitter<number>();
   @Output() openCall = new EventEmitter<number>();
@@ -88,6 +87,17 @@ export class CrmContactsComponent implements OnInit, OnDestroy {
   }
 
   back(): void { this.detail = null; this.load(this.page); }
+
+  /** Deletes the open contact and erases them (e.g. on their request). Tickets they reported stay with the customer. */
+  remove(): void {
+    const c = this.detail?.contact;
+    if (!c || !confirm(`Delete ${c.fullName}? Their details, notes and tasks are deleted, and their calls keep no number, name or transcript. Tickets they reported stay with the customer. This cannot be undone.`)) return;
+    this.busy = true;
+    this.api.deleteContact(c.id).subscribe({
+      next: () => { this.busy = false; this.toast.emit(`${c.fullName} was deleted.`); this.back(); },
+      error: e => { this.busy = false; this.toast.emit(errorText(e)); }
+    });
+  }
 
   openForm(c: any = null): void {
     this.formError = '';
