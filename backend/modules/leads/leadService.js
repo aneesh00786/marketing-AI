@@ -249,6 +249,18 @@ async function listLeads(ctx, { productId, status, q, source, country, view, pag
   };
 }
 
+const SELECT_MAX = 1000;
+/**
+ * The ids of every lead matching the Leads list filters that this person may tick (Owners/Admins: all of them;
+ * others: the ones they own), for "Select all matching" across pages. Capped at SELECT_MAX.
+ */
+async function matchingLeadIds(ctx, filters = {}) {
+  const { where, params } = await leadWhere(ctx, filters);
+  if (!leadAccess.isLeadAdmin(ctx)) { where.push('l.owner_user_id = ?'); params.push(Number(ctx.auth.userId) || 0); }
+  const rows = await all(`SELECT l.id FROM leads l WHERE ${where.join(' AND ')} ORDER BY l.id DESC LIMIT ${SELECT_MAX + 1}`, params);
+  return { ids: rows.slice(0, SELECT_MAX).map(r => r.id), truncated: rows.length > SELECT_MAX, max: SELECT_MAX };
+}
+
 const EXPORT_MAX = 10000;
 /** Every lead matching the Leads list filters (no paging), newest first, for export. */
 async function exportLeads(ctx, filters = {}) {
@@ -497,7 +509,7 @@ Give 1–2 concrete next actions to advance this lead. Do not invent prices, dis
     if (!(err instanceof AiUnavailableError) && err.code !== 'QUOTA_EXCEEDED') throw err;
     // Keep any earlier genuine advice; just record that this attempt had no AI.
     await run("UPDATE leads SET ai_status = 'unavailable' WHERE workspace_id = ? AND id = ?", [workspaceId, row.id]);
-    return { available: false, reason: err.code === 'QUOTA_EXCEEDED' ? 'Monthly AI limit reached.' : 'AI unavailable' };
+    return { available: false, reason: err.code === 'PROVIDER_KEY_REQUIRED' ? err.message : 'AI unavailable' };
   }
 }
 
@@ -578,6 +590,7 @@ ${lines.map(l => (l.startsWith('A few things it does:')
 }
 
 module.exports = {
+  matchingLeadIds,
   leadCountries,
   STATUSES,
   exportLeads,

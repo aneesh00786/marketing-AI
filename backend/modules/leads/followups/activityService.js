@@ -16,7 +16,8 @@ const { httpError } = leadAccess;
 
 const ACTIVITY_TYPES = ['note', 'meeting', 'call', 'email', 'whatsapp', 'sms', 'general'];
 const NOTE_CATEGORIES = ['feedback', 'discussion', 'requirements', 'objections', 'internal', 'next_steps'];
-const FOLLOWUP_TYPES = ['call', 'email', 'meeting', 'whatsapp', 'sms', 'general'];
+// Demos and appointments booked with a lead show on the Scheduler with calls and meetings.
+const FOLLOWUP_TYPES = ['call', 'email', 'meeting', 'demo', 'appointment', 'whatsapp', 'sms', 'general'];
 const PRIORITIES = ['low', 'medium', 'high'];
 const sqlTime = d => new Date(d).toISOString().slice(0, 19).replace('T', ' ');
 const iso = v => (v ? new Date(v instanceof Date ? v : `${String(v).replace(' ', 'T')}Z`).toISOString() : null);
@@ -119,7 +120,9 @@ const followupSchema = z.object({
   assignedUserId: z.number().int().positive().nullable().optional(),
   dueAt: z.string().datetime({ offset: true }),
   priority: z.enum(PRIORITIES).optional().default('medium'),
-  reminderMinutes: z.number().int().min(0).max(10080).nullable().optional()
+  reminderMinutes: z.number().int().min(0).max(10080).nullable().optional(),
+  /** How long it takes (the Scheduler shows the span; none = 60 min for meetings, demos, appointments, else 30). */
+  durationMinutes: z.number().int().min(5).max(720).nullable().optional()
 }).strict();
 
 /** The assignee must be an active member who can see the lead (else share it with them first). */
@@ -138,7 +141,7 @@ function presentFollowup(r) {
   const overdue = r.status === 'pending' && new Date(due) < new Date();
   return {
     id: r.id, kind: 'followup', leadId: r.lead_id, leadName: r.lead_name || undefined, type: r.followup_type, title: r.title, description: r.description || null,
-    priority: r.priority, dueAt: due, reminderMinutes: r.reminder_minutes ?? null,
+    priority: r.priority, dueAt: due, reminderMinutes: r.reminder_minutes ?? null, durationMinutes: r.duration_minutes ?? null,
     status: overdue ? 'overdue' : r.status, storedStatus: r.status,
     assignedUserId: r.assigned_user_id, assignedTo: r.assignee_name || null,
     completedAt: iso(r.completed_at), completedBy: r.completer_name || null, completionNotes: r.completion_notes || null,
@@ -161,9 +164,9 @@ async function createFollowup(ctx, leadId, input) {
   const assignee = v.assignedUserId || ctx.auth.userId || null;
   if (assignee) await requireAssignable(ctx, lead, assignee);
   const ins = await run(
-    `INSERT INTO lead_followups (workspace_id, lead_id, assigned_user_id, followup_type, title, description, priority, due_at, reminder_minutes, status, created_by, assigned_by, assigned_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-    [ws(ctx), lead.id, assignee, v.type, v.title, v.description || null, v.priority, sqlTime(v.dueAt), v.reminderMinutes ?? null, ctx.auth.userId || null, ctx.auth.userId || null]);
+    `INSERT INTO lead_followups (workspace_id, lead_id, assigned_user_id, followup_type, title, description, priority, due_at, reminder_minutes, duration_minutes, status, created_by, assigned_by, assigned_at, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
+    [ws(ctx), lead.id, assignee, v.type, v.title, v.description || null, v.priority, sqlTime(v.dueAt), v.reminderMinutes ?? null, v.durationMinutes ?? null, ctx.auth.userId || null, ctx.auth.userId || null]);
   await audit(ctx, 'leads.followup_scheduled', { resourceType: 'lead', resourceId: lead.id, metadata: { followupId: ins.lastID, type: v.type, assignedUserId: assignee, dueAt: v.dueAt } });
   return { followup: presentFollowup(await followupById(ctx, lead.id, ins.lastID)) };
 }
@@ -180,7 +183,7 @@ async function updateFollowup(ctx, leadId, id, input) {
   const v = followupUpdateSchema.parse(input || {});
   const sets = [];
   const params = [];
-  const map = { title: 'title', type: 'followup_type', description: 'description', priority: 'priority', reminderMinutes: 'reminder_minutes' };
+  const map = { title: 'title', type: 'followup_type', description: 'description', priority: 'priority', reminderMinutes: 'reminder_minutes', durationMinutes: 'duration_minutes' };
   for (const [k, col] of Object.entries(map)) if (v[k] !== undefined) { sets.push(`${col} = ?`); params.push(v[k] ?? null); }
   if (v.dueAt) { sets.push('due_at = ?'); params.push(sqlTime(v.dueAt)); }
   let reassigned = false;

@@ -64,6 +64,10 @@ router.get('/', requireCapability('leads.view'), wrap(async (req, res) => {
   const result = await leadService.listLeads(req, req.query);
   res.json({ success: true, ...result, statuses: leadService.STATUSES });
 }));
+// The ids of every lead matching the list filters that this person may tick ("Select all matching", across pages).
+router.get('/ids', requireCapability('leads.view'), wrap(async (req, res) => {
+  res.json({ success: true, ...(await leadService.matchingLeadIds(req, req.query)) });
+}));
 
 // Export: every lead matching the current filters. Recorded in the audit log (personal data leaves the app).
 router.get('/export', requireCapability('leads.view'), wrap(async (req, res) => {

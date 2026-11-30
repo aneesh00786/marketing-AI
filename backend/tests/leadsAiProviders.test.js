@@ -4,8 +4,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const h = require('./helpers');
 
-// Leads AI (follow-up advice, AI Lead Discovery) never calls Telnyx; other features still can.
-// All providers are mocked; unmatched requests fail loudly.
+// AI writing uses only the workspace's own AI accounts (AI & Usage → Providers), its chosen provider first; the
+// platform's keys (Telnyx AI, OpenAI, ...) are never used for a workspace. All providers are mocked.
 let A;
 let prodA;
 const db = () => h.db();
@@ -33,8 +33,8 @@ function routes(calls, { groq = true } = {}) {
 test.before(async () => {
   await h.prepareDatabase();
   process.env.TELNYX_API_KEY = 'KEY01_test_telnyx_key';
-  process.env.GOOGLE_PLACES_API_KEY = 'test-places-key';
   A = await h.createWorkspace({ name: 'Leads AI providers' });
+  await h.connectProvider(A.workspaceId, 'google_places', 'test-places-key');
   prodA = (await db().run("INSERT INTO digital_products (workspace_id, name, status, created_at) VALUES (?, 'VanSales App', 'Active', UTC_TIMESTAMP())", [A.workspaceId])).lastID;
 });
 test.after(() => { process.env.TELNYX_API_KEY = ''; return h.shutdown(); });
@@ -77,15 +77,42 @@ test('without another provider, Leads AI is reported unavailable instead of fall
   const { generateText } = require('../lib/aiStructured');
   const m2 = h.mockFetch(routes(calls, { groq: false }));
   try {
-    await assert.rejects(generateText({ workspaceId: A.workspaceId, prompt: 'x', system: 'y', excludeProviders: ['telnyx'] }), /Telnyx is not used for this feature/);
+    await assert.rejects(generateText({ workspaceId: A.workspaceId, prompt: 'x', system: 'y' }), /Your AI provider \(Groq\) did not answer/);
   } finally { m2.restore(); }
 });
 
-test('features outside Leads still use Telnyx', async () => {
-  const calls = { telnyx: 0, groq: 0 };
-  const mock = h.mockFetch(routes(calls));
-  let res;
-  try { res = await require('../services/aiEngine').generateAiResponse('Hello there', 'Be brief.', A.workspaceId, { maxTokens: 20 }); } finally { mock.restore(); }
-  assert.equal(calls.telnyx, 1);
-  assert.match(res.provider, /Telnyx/);
+test('no feature uses the platform\'s AI keys (Telnyx AI, OpenAI): only the workspace\'s own; its chosen provider goes first', async () => {
+  const calls = { telnyx: 0, groq: 0, openai: [] };
+  const openaiRoute = { match: u => u.startsWith('https://api.openai.com/'), respond: (u, init) => { calls.openai.push(init.headers.Authorization); return h.json(200, { choices: [{ message: { content: 'openai answer' } }] }); } };
+  process.env.OPENAI_API_KEY = 'sk-server-never-used';
+  const engine = require('../services/aiEngine');
+  try {
+    let mock = h.mockFetch([...routes(calls), openaiRoute]);
+    let res;
+    try { res = await engine.generateAiResponse('Hello there', 'Be brief.', A.workspaceId, { maxTokens: 20 }); } finally { mock.restore(); }
+    assert.equal(calls.telnyx, 0, 'the platform Telnyx AI is never used');
+    assert.deepEqual(calls.openai, [], 'the server OpenAI key is never used');
+    assert.match(res.provider, /Groq/);
+
+    // The workspace connects OpenAI and chooses it: it goes first, with the workspace key.
+    await h.connectProvider(A.workspaceId, 'openai', 'sk-workspace-openai');
+    await require('../lib/providerKeys').setPreferences(A.workspaceId, { textProvider: 'openai' });
+    mock = h.mockFetch([...routes(calls), openaiRoute]);
+    try { res = await engine.generateAiResponse('Hello there', 'Be brief.', A.workspaceId, { maxTokens: 20 }); } finally { mock.restore(); }
+    assert.match(res.provider, /OpenAI/);
+    assert.deepEqual(calls.openai, ['Bearer sk-workspace-openai']);
+  } finally {
+    delete process.env.OPENAI_API_KEY;
+    await require('../lib/providerKeys').setPreferences(A.workspaceId, { textProvider: null });
+    await db().run("DELETE FROM workspace_provider_keys WHERE workspace_id = ? AND provider = 'openai'", [A.workspaceId]);
+  }
+
+  // A workspace with no AI account: a clear "add your key" error, and no provider is called.
+  const none = await h.createWorkspace({ name: 'No AI', aiKey: false });
+  const { generateText } = require('../lib/aiStructured');
+  const mock = h.mockFetch([]);
+  try {
+    await assert.rejects(generateText({ workspaceId: none.workspaceId, prompt: 'x', system: 'y' }), err => err.code === 'PROVIDER_KEY_REQUIRED' && /AI & Usage → Providers/.test(err.message));
+  } finally { mock.restore(); }
+  assert.equal(mock.calls.length, 0);
 });

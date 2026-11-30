@@ -74,7 +74,7 @@ test('when no AI model answers, generation fails honestly and creates no templat
   try { await worker().processBackground(); } finally { mock.restore(); }
   const detail = await h.api('GET', `/api/v1/social/campaigns/${c.data.campaign.id}`, { token: W.token });
   assert.equal(detail.data.campaign.generationStatus, 'failed');
-  assert.match(detail.data.campaign.generationError, /No AI language model/);
+  assert.match(detail.data.campaign.generationError, /did not answer/);
   assert.equal(detail.data.content.length, 0);
 });
 

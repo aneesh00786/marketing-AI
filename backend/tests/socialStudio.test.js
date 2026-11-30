@@ -93,7 +93,7 @@ test('capabilities: nothing is offered without a provider key; keys are never re
   const r = await sapi(W, 'GET', '/capabilities');
   assert.equal(r.status, 200);
   assert.equal(r.data.capabilities.image.available, false);
-  assert.match(r.data.capabilities.image.reason, /OPENAI_API_KEY or FAL_KEY/);
+  assert.match(r.data.capabilities.image.reason, /your OpenAI or fal API key in AI & Usage/);
   assert.equal(r.data.capabilities.video.available, false);
   assert.equal(r.data.capabilities.videoEditing.available, false, 'no FFmpeg in tests');
   aiMedia().setProviderForTests('image', fakeImage);
@@ -175,11 +175,12 @@ test('failures are not charged; a retry continues the same generation and charge
   g = await generation(W, g.id);
   assert.deepEqual([g.status, g.credits, g.attempts], ['completed', 5, 1]);
   assert.equal((await sapi(W, 'POST', `/generations/${g.id}/retry`, {})).status, 409, 'done: no second charge');
-  // Monthly credit limit.
+  // No monthly credit limit: the workspace pays its own image provider (the old setting does nothing).
   process.env.SOCIAL_AI_MONTHLY_CREDIT_LIMIT = '1';
-  const limited = await sapi(W, 'POST', '/ai/poster', { requestKey: rk(), variations: 1 });
-  assert.deepEqual([limited.status, limited.data.code], [402, 'CREDIT_LIMIT']);
+  const unlimited = await sapi(W, 'POST', '/ai/poster', { requestKey: rk(), variations: 1 });
+  assert.equal(unlimited.status, 202);
   delete process.env.SOCIAL_AI_MONTHLY_CREDIT_LIMIT;
+  await runJobs(W);
   // Expensive: needs confirmation, with the estimate.
   aiMedia().setProviderForTests('video', fakeVideo);
   const v = await sapi(W, 'POST', '/ai/video', { requestKey: rk(), title: 'Promo', prompt: 'A product promo', durationSeconds: 5, aspect: '9:16' });
@@ -254,7 +255,7 @@ test('usage: this month\'s credits by kind and provider; only completed generati
   assert.ok(u.creditsUsed > 0);
   assert.ok(u.byKind.some(k => k.kind === 'image' && k.provider === 'fakeimg'));
   assert.ok(u.failedThisMonth >= 0);
-  assert.equal(u.creditLimit, 2000);
+  assert.deepEqual([u.creditLimit, u.creditsLeft], [null, null], 'no monthly limit: usage only');
   const o = (await sapi(other, 'GET', '/usage')).data.usage;
   assert.ok(o.recent.every(r => r.kind), 'own generations only');
   assert.ok(!o.recent.some(r => (u.recent.map(x => x.id)).includes(r.id)));

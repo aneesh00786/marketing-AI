@@ -30,10 +30,6 @@ const FORMATS = ['post', 'poster', 'carousel', 'reel', 'video', 'story'];
 const STYLES = ['modern', 'minimal', 'bold', 'elegant', 'playful', 'corporate', 'festive', 'photographic', 'illustrated'];
 const PURPOSES = ['offer', 'product_ad', 'feature', 'festival', 'event', 'launch', 'seasonal', 'story', 'general'];
 
-const monthlyCreditLimit = () => {
-  const v = process.env.SOCIAL_AI_MONTHLY_CREDIT_LIMIT;
-  return v === undefined || v === '' ? 2000 : Number(v);
-};
 const confirmAbove = () => Number(process.env.AI_CONFIRM_CREDITS || 20);
 
 // ------------------------------------------------------------------ usage and credits
@@ -51,9 +47,9 @@ async function usage(ctx) {
     GROUP BY kind, provider ORDER BY credits DESC`, [ws(ctx)]);
   const failed = await get(`SELECT COUNT(*) AS n FROM social_content_generations WHERE workspace_id = ? AND status = 'failed' AND created_at >= DATE_FORMAT(UTC_TIMESTAMP(), '%Y-%m-01')`, [ws(ctx)]);
   const used = await creditsThisMonth(ws(ctx));
-  const limit = monthlyCreditLimit();
+  // No monthly limit: the workspace pays its image, video and voice providers directly.
   return {
-    month: new Date().toISOString().slice(0, 7), creditsUsed: used, creditLimit: limit || null, creditsLeft: limit ? Math.max(0, limit - used) : null,
+    month: new Date().toISOString().slice(0, 7), creditsUsed: used, creditLimit: null, creditsLeft: null,
     byKind: byKind.map(r => ({ kind: r.kind, provider: r.provider, generations: Number(r.n), credits: Number(r.credits), costUsd: r.cost === null ? null : Number(r.cost) })),
     failedThisMonth: Number(failed?.n) || 0,
     recent: (await all('SELECT * FROM social_content_generations WHERE workspace_id = ? ORDER BY id DESC LIMIT 20', [ws(ctx)])).map(present),
@@ -84,17 +80,18 @@ async function reservedCredits(workspaceId) {
 }
 
 /** Credits left this month: the limit minus what was charged and what running work has reserved. */
+/**
+ * Credits are usage units only (shown in estimates and the Usage page). There is no monthly limit: each workspace
+ * pays its own providers, which refuse work themselves when that account has no credit left.
+ */
 async function creditBalance(workspaceId) {
-  const limit = monthlyCreditLimit();
-  const used = await creditsThisMonth(workspaceId);
-  const reserved = await reservedCredits(workspaceId);
-  return { limit: limit || null, used, reserved, available: limit ? Math.max(0, limit - used - reserved) : null };
+  return { limit: null, used: await creditsThisMonth(workspaceId), reserved: await reservedCredits(workspaceId), available: null };
 }
 
 async function assertBudget(workspaceId, credits) {
   const b = await creditBalance(workspaceId);
   if (b.available === null) return;
-  if (credits > b.available) throw httpError(402, `This would use ${credits} AI credits, but only ${b.available} of this month's ${b.limit} are available${b.reserved ? ` (${b.reserved} reserved by generations in progress)` : ''}.`, 'CREDIT_LIMIT');
+  if (credits > b.available) throw httpError(402, `This would use ${credits} AI credits, but only ${b.available} are available (this month's allowance${b.topup ? ' plus top-up credits' : ''})${b.reserved ? `, with ${b.reserved} reserved by generations in progress` : ''}. Ask your Platform Admin to top up.`, 'CREDIT_LIMIT');
 }
 
 // ------------------------------------------------------------------ generation rows
@@ -220,6 +217,10 @@ const workerCtx = row => ({ auth: { workspaceId: row.workspace_id, userId: row.u
 
 /** Worker entry (job type studio_generation). The workspace comes from the job, never the request. */
 async function runJob(job) {
+  // The job's workspace's own provider keys (never the request's, never the platform's).
+  return require('../../../lib/providerKeys').withWorkspace(job.workspace_id, () => runJobIn(job));
+}
+async function runJobIn(job) {
   const { generationId } = JSON.parse(job.payload_json || '{}');
   const row = await get('SELECT * FROM social_content_generations WHERE workspace_id = ? AND id = ?', [job.workspace_id, generationId]);
   if (!row || !['queued', 'processing'].includes(row.status)) return { skipped: true, status: row?.status || null };

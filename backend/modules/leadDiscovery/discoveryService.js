@@ -298,7 +298,7 @@ async function plan(ctx, input) {
 async function prepareSearch(ctx, input) {
   const workspaceId = ws(ctx);
   const r = await resolve(ctx, input);
-  if (!places.isConfigured()) throw httpError(503, 'Google Places is not set up: add GOOGLE_PLACES_API_KEY on the server (Places API (New) enabled).', 'PLACES_NOT_CONFIGURED');
+  if (!places.isConfigured()) throw httpError(409, 'Lead discovery needs your own Google Places API key (Places API (New) enabled). A workspace Owner or Admin can add it in AI & Usage → Providers.', 'PLACES_NOT_CONFIGURED');
   const today = await searchesToday(workspaceId);
   if (today.searches >= dailySearchLimit()) throw httpError(429, `Daily discovery limit reached (${dailySearchLimit()} searches per workspace). Try again tomorrow.`, 'DISCOVERY_DAILY_LIMIT');
   const dailyRemaining = dailyRequestLimit() - today.requests;

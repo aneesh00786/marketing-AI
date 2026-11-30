@@ -170,6 +170,9 @@ async function startUnit(ctx, row, u, batchKey, attempt = '') {
 
 /** The run's job: starts each unit in turn (images and videos continue as their own background jobs). */
 async function runJob(job) {
+  return require('../../../lib/providerKeys').withWorkspace(job.workspace_id, () => runJobIn(job));
+}
+async function runJobIn(job) {
   const { campaignId, batchKey } = JSON.parse(job.payload_json || '{}');
   const row = await requireCampaign(job.workspace_id, campaignId);
   const bulk = parse(row.strategy_json, {})?.bulk;

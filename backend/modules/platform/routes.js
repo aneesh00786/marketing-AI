@@ -44,6 +44,11 @@ router.post('/workspaces/:id/restore', send(req => deletion.restoreWorkspace(req
 const clearing = require('./workspaceClear');
 router.get('/workspaces/:id/clear-options', send(req => clearing.options(req, req.params.id)));
 router.post('/workspaces/:id/clear', send(req => clearing.clear(req, req.params.id, req.body)));
+// Usage: per workspace and platform-wide (workspaces pay their AI providers directly), and the platform's own accounts.
+const usageSvc = require('./usageService');
+router.get('/usage', send(req => usageSvc.overview(req.query)));
+router.get('/usage/providers', send(req => usageSvc.balances(req.query)));
+router.get('/workspaces/:id/usage', send(req => usageSvc.workspaceUsage(req.params.id)));
 router.get('/users', send(req => svc.listUsers(req.query)));
 router.get('/activity', send(req => svc.listActivity(req.query)));
 

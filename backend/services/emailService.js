@@ -641,6 +641,7 @@ async function sendRealEmail(workspaceId, {
     if (tracker) await tracker.accepted({ provider, messageId, emailId: null });
     return { success: true, emailId: null, messageId, isRealSmtp: true, smtpStatus, recipient, subject, deliveryDetails };
   }
+  await require('../lib/usage').recordUsage({ workspaceId, category: 'email_sent', providerKey: provider || 'smtp', unit: 'email', referenceType: campaignId ? 'mail_campaign' : 'email', referenceId: campaignId || null }).catch(() => null);
 
   let insertRes;
   try {

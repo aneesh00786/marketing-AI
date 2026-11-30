@@ -627,8 +627,9 @@ router.get('/audit', requireCapability('workspace.manage'), wrap(async (req, res
 }));
 
 router.get('/usage', requireCapability('usage.view'), wrap(async (req, res) => {
-  const { aiRequestsThisMonth, AI_MONTHLY_REQUEST_LIMIT } = require('../../lib/usage');
-  res.json({ success: true, aiRequestsThisMonth: await aiRequestsThisMonth(ws(req)), aiMonthlyLimit: AI_MONTHLY_REQUEST_LIMIT });
+  const { aiRequestsThisMonth } = require('../../lib/usage');
+  // No monthly limit: each workspace pays its AI provider directly (AI & Usage → Providers).
+  res.json({ success: true, aiRequestsThisMonth: await aiRequestsThisMonth(ws(req)), aiMonthlyLimit: null });
 }));
 
 // Social module errors use the shared JSON error shape.

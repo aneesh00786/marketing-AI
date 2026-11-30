@@ -23,8 +23,8 @@ const MODULES = [
     paths: [/^\/api\/v1\/social(\/|$)/], except: [/^\/api\/v1\/social\/dashboard$/] },
   { key: 'campaigns', label: 'AI Campaigns', description: 'Campaign Command Center, playbooks, outreach, A/B tests, automations and budgets.',
     paths: [/^\/api\/v1\/(command|outreach|ab-tests|automations|campaign-analytics|budgets|b2b)(\/|$)/, /^\/api\/(v1\/)?(marketing|businesses)(\/|$)/] },
-  { key: 'appointments', label: 'Demos', description: 'Booked demos and appointments.',
-    paths: [/^\/api\/(v1\/)?appointments(\/|$)/, /^\/api\/v1\/crm\/appointments(\/|$)/] },
+  { key: 'appointments', label: 'Scheduler', description: 'The calendar: demos, appointments, meetings, calls and tasks.',
+    paths: [/^\/api\/(v1\/)?appointments(\/|$)/, /^\/api\/v1\/crm\/appointments(\/|$)/, /^\/api\/v1\/scheduler(\/|$)/] },
   { key: 'voice', label: 'Mark Voice Center', description: 'Voice conversations and call records.',
     paths: [/^\/api\/v1\/voice(\/|$)/, /^\/api\/v1\/telnyx\/(call-records|simulate|config)(\/|$)/] }
 ];

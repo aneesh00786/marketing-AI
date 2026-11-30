@@ -123,7 +123,7 @@ test('Generate All Content: estimate by type against the balance; confirmation; 
   assert.equal(e.totalItems, 5, 'one unit per planned item, not per platform');
   assert.deepEqual(e.byType.map(t => [t.type, t.count]).sort(), [['carousel', 1], ['post', 1], ['poster', 2], ['video', 1]]);
   assert.equal(e.credits, 5 + 5 + 26 + 50 + 1, 'poster 5 + poster 5 + carousel 1 + 5 slides x 5 + video 5 s x 10 (product image as start frame) + post 1');
-  assert.ok(e.balance.available > 0);
+  assert.deepEqual([e.balance.available, e.enough], [null, true], 'no monthly limit');
   assert.equal(e.costUsd, null, 'no invented prices');
   const noConfirm = await studio(W, 'POST', `/campaigns/${cid}/bulk`, {});
   assert.deepEqual([noConfirm.status, noConfirm.data.code], [409, 'CONFIRMATION_REQUIRED']);
@@ -153,12 +153,8 @@ test('Generate All Content: estimate by type against the balance; confirmation; 
   assert.equal((await studio(other, 'POST', `/campaigns/${cid}/bulk`, { confirm: true })).status, 404);
 });
 
-test('credits: an estimate over the available balance is refused; running work reserves credits; failures are not charged and a retried item is charged once; canceled items are never charged', async () => {
+test('credits: running work reserves credits; failures are not charged and a retried item is charged once; canceled items are never charged', async () => {
   const id = await approvedCampaign(W, 'Credits');
-  process.env.SOCIAL_AI_MONTHLY_CREDIT_LIMIT = '20';
-  const low = await studio(W, 'POST', `/campaigns/${id}/bulk`, { confirm: true });
-  assert.deepEqual([low.status, low.data.code], [402, 'CREDIT_LIMIT']);
-  delete process.env.SOCIAL_AI_MONTHLY_CREDIT_LIMIT;
   failVideo = 1;
   const s = await studio(W, 'POST', `/campaigns/${id}/bulk`, { confirm: true });
   assert.equal(s.status, 202);

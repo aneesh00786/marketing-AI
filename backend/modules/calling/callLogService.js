@@ -80,6 +80,10 @@ async function endLog(ctx, rawId, input) {
   const status = !wanted ? 'none' : v.audioCaptured === false ? 'failed' : 'pending';
   const why = wanted && v.audioCaptured === false ? NOT_CAPTURED : null;
   const ended = await run('UPDATE crm_call_logs SET duration_seconds = ?, answered = ?, transcript_status = ?, transcript_error = ?, ended_at = UTC_TIMESTAMP() WHERE id = ? AND ended_at IS NULL', [v.durationSeconds, v.answered ? 1 : 0, status, why, row.id]);
+  // Call minutes for the workspace's usage and credits (started minutes, as Telnyx bills them).
+  if (ended.changes && v.durationSeconds > 0 && ctx.auth.workspaceId) {
+    await require('../../lib/usage').recordUsage({ workspaceId: ctx.auth.workspaceId, category: 'call_minutes', providerKey: 'telnyx', quantity: Math.ceil(v.durationSeconds / 60), unit: 'minute', referenceType: 'call', referenceId: row.id }).catch(() => null);
+  }
   // A call made for a scheduled lead follow-up is linked to it (and completes it when answered).
   if (ended.changes && row.lead_id && row.followup_id) {
     await require('../leads/followups/activityService').linkCallToFollowup(row.lead_workspace_id, row.lead_id, row.followup_id, row.id, v.answered, row.user_id);

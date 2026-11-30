@@ -35,32 +35,29 @@ router.use(access.requireCrmAccess());
 
 const view = requireCrm('crm.view');
 const manage = requireCrm('crm.manage');
-const deals = requireCrm('crm.deals');
 const tickets = requireCrm('crm.support');
+const remove = requireCrm('crm.delete');
 
-router.get('/overview', view, send(() => svc.overview()));
+router.get('/overview', view, send(req => svc.overview(req.auth.userId)));
 router.get('/team', view, send(async () => ({ team: await access.team() })));
 
 router.get('/contacts', view, send(req => svc.listContacts(req.query)));
 router.post('/contacts', manage, send(req => svc.createContact(req, req.body)));
 router.get('/contacts/:id', view, send(req => svc.getContact(req.params.id)));
 router.patch('/contacts/:id', manage, send(req => svc.updateContact(req, req.params.id, req.body)));
+router.delete('/contacts/:id', remove, send(req => svc.removeContact(req, req.params.id)));
 
 router.get('/companies', view, send(req => svc.listCompanies(req.query)));
 router.post('/companies', manage, send(req => svc.createCompany(req, req.body)));
 router.get('/companies/:id', view, send(req => svc.getCompany(req.params.id)));
 router.patch('/companies/:id', manage, send(req => svc.updateCompany(req, req.params.id, req.body)));
-
-router.get('/deals', view, send(req => svc.listDeals(req.query)));
-router.post('/deals', deals, send(req => svc.createDeal(req, req.body)));
-router.get('/deals/:id', view, send(req => svc.getDeal(req.params.id)));
-router.patch('/deals/:id', deals, send(req => svc.updateDeal(req, req.params.id, req.body)));
-router.delete('/deals/:id', deals, send(req => svc.removeDeal(req, req.params.id)));
+router.delete('/companies/:id', remove, send(req => svc.removeCompany(req, req.params.id)));
 
 router.get('/tickets', view, send(req => support.listTickets(req.query)));
 router.post('/tickets', tickets, send(req => support.createTicket(req, req.body)));
 router.get('/tickets/:id', view, send(req => support.getTicket(req.params.id)));
 router.patch('/tickets/:id', tickets, send(req => support.updateTicket(req, req.params.id, req.body)));
+router.delete('/tickets/:id', remove, send(req => support.removeTicket(req, req.params.id)));
 
 router.get('/calls', view, send(req => calls.listCalls(req.query)));
 router.get('/calls/:id', view, send(req => calls.getCall(req, req.params.id)));

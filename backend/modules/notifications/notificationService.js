@@ -111,14 +111,36 @@ const SOURCES = [
       tone: g.status === 'failed' ? 'warning' : 'info', icon: 'sparkles', link: g.campaign_id ? { route: 'social', section: 'campaigns', campaignId: g.campaign_id } : { route: 'social', section: 'library' },
       at: g.completed_at || g.updated_at }));
   },
-  // Demos booked for the next two days (the Demos module), for people who work with leads.
+  // My Scheduler events in the next 24 hours (assigned to me, or mine with nobody assigned).
   async ctx => {
-    if (!has(ctx, 'leads.view')) return [];
-    const rows = await safe(all(`SELECT id, customer_name, contact_name, service, COALESCE(appointment_time, TIMESTAMP(date, COALESCE(time, '09:00:00'))) at FROM appointments
-      WHERE workspace_id = ? AND COALESCE(status, '') NOT IN ('Cancelled', 'Completed', 'cancelled', 'completed')
-        AND COALESCE(appointment_time, TIMESTAMP(date, COALESCE(time, '09:00:00'))) BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 2 DAY ORDER BY at LIMIT 20`, [ws(ctx)]));
-    return rows.map(a => ({ key: `appt:${a.id}`, kind: 'demo_scheduled', title: `Demo: ${clip(a.customer_name || a.contact_name || 'Customer', 80)}`, detail: a.service || 'Scheduled demo',
-      tone: 'info', icon: 'calendar', link: { route: 'appointments' }, at: a.at }));
+    const rows = await safe(all(`SELECT id, title, event_type, start_at, contact_name FROM scheduler_events
+      WHERE workspace_id = ? AND status = 'scheduled' AND (assigned_user_id = ? OR (assigned_user_id IS NULL AND created_by = ?))
+        AND start_at BETWEEN UTC_TIMESTAMP() AND UTC_TIMESTAMP() + INTERVAL 1 DAY ORDER BY start_at LIMIT 20`, [ws(ctx), me(ctx), me(ctx)]));
+    const what = t => ({ demo: 'Demo', appointment: 'Appointment', meeting: 'Meeting', call: 'Call', task: 'Task' })[t] || 'Event';
+    return rows.map(e => ({ key: `event:${e.id}:soon`, kind: e.event_type === 'demo' ? 'demo_scheduled' : 'event_upcoming', title: `${what(e.event_type)} soon: ${clip(e.title, 80)}`,
+      detail: e.contact_name || null, tone: 'info', icon: 'calendar', link: { route: 'appointments', eventId: e.id }, at: e.start_at }));
+  },
+  // CRM (our own customers, platform-wide; only with CRM access): my follow-up tasks due by tomorrow or overdue,
+  // and open High-priority tickets assigned to me.
+  async ctx => {
+    const access = await require('../crm/crmAccess').accessFor(me(ctx)).catch(() => null);
+    if (!access) return [];
+    const where = a => (a.ticket_id ? { section: 'support', id: a.ticket_id } : a.company_id ? { section: 'companies', id: a.company_id } : { section: 'contacts', id: a.contact_id });
+    const tasks = await safe(all(`SELECT a.id, a.body, DATE_FORMAT(a.due_date, '%Y-%m-%d') due, a.contact_id, a.company_id, a.ticket_id,
+        COALESCE(p.full_name, c.name, t.subject) about, (a.due_date < UTC_DATE()) overdue
+      FROM crm_activities a LEFT JOIN crm_contacts p ON p.id = a.contact_id LEFT JOIN crm_companies c ON c.id = a.company_id LEFT JOIN crm_support_tickets t ON t.id = a.ticket_id
+      WHERE a.type = 'task' AND a.done_at IS NULL AND a.deal_id IS NULL AND a.created_by = ? AND a.due_date IS NOT NULL AND a.due_date <= UTC_DATE() + INTERVAL 1 DAY
+      ORDER BY a.due_date LIMIT 50`, [me(ctx)]));
+    const tickets = access.capabilities.includes('crm.support') ? await safe(all(`SELECT t.id, t.subject, t.updated_at, c.name customer FROM crm_support_tickets t
+      LEFT JOIN crm_companies c ON c.id = t.company_id
+      WHERE t.assigned_to = ? AND t.priority = 'High' AND t.status IN ('Open', 'In Progress') ORDER BY t.id DESC LIMIT 20`, [me(ctx)])) : [];
+    return [
+      ...tasks.map(a => ({ key: `crmtask:${a.id}:${Number(a.overdue) ? 'overdue' : 'due'}`, kind: Number(a.overdue) ? 'crm_task_overdue' : 'crm_task_due',
+        title: `${Number(a.overdue) ? 'Overdue' : 'Due soon'}: ${clip(a.body, 80)}`, detail: a.about || null, tone: Number(a.overdue) ? 'danger' : 'warning', icon: 'calendar',
+        link: { route: 'crm', ...where(a) }, at: `${a.due} 00:00:00` })),
+      ...tickets.map(t => ({ key: `crmticket:${t.id}:high`, kind: 'crm_ticket_high', title: `High-priority ticket: ${clip(t.subject, 80)}`, detail: t.customer || null,
+        tone: 'danger', icon: 'inbox', link: { route: 'crm', section: 'support', id: t.id }, at: t.updated_at }))
+    ];
   },
   // Scheduled performance reports I set up that could not be sent.
   async ctx => {

@@ -30,6 +30,8 @@ router.use((req, res, next) => {
   if (!req.auth) return res.status(401).json({ success: false, error: 'Authentication required.', code: 'UNAUTHENTICATED' });
   next();
 });
+// The workspace's own Google Places key for the rest of the request (lib/providerKeys.js).
+router.use(require('../../lib/providerKeys').middleware());
 
 router.get('/config', requireCapability('leads.view'), wrap(async (req, res) => res.json({ success: true, config: await svc.config(req) })));
 router.get('/recent', requireCapability('leads.view'), wrap(async (req, res) => res.json({ success: true, searches: await svc.recentSearches(req) })));

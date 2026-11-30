@@ -3,16 +3,23 @@ const { run, get, all } = require('../../db/database');
 const { httpError, crmAudit, assertCrm, requireAssignable } = require('./crmAccess');
 
 /**
- * Global CRM: contacts, companies, deals and activities, shared by everyone with CRM access.
- * Separate from the workspace platform: nothing here reads leads, emails or any workspace table,
- * and req.auth.workspaceId is never used. Support tickets are in supportService.js.
+ * Global CRM for supporting our own customers: customers (stored as crm_companies), their contacts, support
+ * tickets and activities, shared by everyone with CRM access. There is no sales pipeline: the old crm_deals
+ * table is kept with its data but no longer used. Separate from the workspace platform: nothing here reads
+ * leads, emails or any workspace table, and req.auth.workspaceId is never used. Tickets are in supportService.js.
  */
-const STAGES = ['New', 'Contacted', 'Qualified', 'Proposal', 'Won', 'Lost'];
-const CLOSED_STAGES = ['Won', 'Lost'];
 const CONTACT_STATUSES = ['Prospect', 'Customer', 'Inactive'];
 const CLOSED_TICKETS = ['Resolved', 'Closed'];
-const MAX_LIST = 500;
+/** List pages: customers and tickets, like contacts. */
+const PAGE_DEFAULT = 50;
+const PAGE_MAX = 100;
+const pageOf = query => {
+  const limit = Math.min(Math.max(parseInt(query.limit, 10) || PAGE_DEFAULT, 1), PAGE_MAX);
+  const page = Math.max(parseInt(query.page, 10) || 1, 1);
+  return { limit, page, offset: (page - 1) * limit };
+};
 const RECENT_ACTIVITIES = 8;
+const MY_TASKS = 10;
 const MIN_PHONE_DIGITS = 7;
 const NAME_SQL = alias => `COALESCE(NULLIF(${alias}.display_name, ''), ${alias}.email)`;
 
@@ -50,17 +57,6 @@ const companySchema = z.object({
   notes: blankToNull(text(5000))
 }).partial().strict();
 
-const dealSchema = z.object({
-  name: text(200).min(1, 'Enter a deal name.'),
-  contactId: id.nullable(),
-  companyId: id.nullable(),
-  value: blankToNull(z.number().min(0, 'The value cannot be negative.').max(999999999999.99)),
-  stage: z.enum(STAGES),
-  assignedTo: id.nullable(),
-  expectedCloseDate: blankToNull(day),
-  notes: blankToNull(text(5000))
-}).partial().strict();
-
 const activitySchema = z.object({
   type: z.enum(['note', 'task']),
   body: text(5000).min(1, 'Enter the details.'),
@@ -89,22 +85,29 @@ async function companyOfContact(contactId) {
 
 // ------------------------------------------------------------------ dashboard
 
-async function overview() {
-  const closed = CLOSED_STAGES.map(() => '?').join(',');
-  const [contacts, companies, deals, tickets, recent] = await Promise.all([
+/** Support at a glance: customers, contacts and the open tickets that need attention. */
+async function overview(userId = null) {
+  const open = CLOSED_TICKETS.map(() => '?').join(',');
+  const [contacts, customers, tickets, recent, mine] = await Promise.all([
     get('SELECT COUNT(*) AS n FROM crm_contacts'),
     get('SELECT COUNT(*) AS n FROM crm_companies'),
-    get(`SELECT COUNT(*) AS n, COALESCE(SUM(value), 0) AS pipeline FROM crm_deals WHERE stage NOT IN (${closed})`, CLOSED_STAGES),
-    get(`SELECT COUNT(*) AS n FROM crm_support_tickets WHERE status NOT IN (${CLOSED_TICKETS.map(() => '?').join(',')})`, CLOSED_TICKETS),
-    all(`${ACTIVITY_SELECT} ORDER BY a.created_at DESC, a.id DESC LIMIT ${RECENT_ACTIVITIES}`)
+    get(`SELECT COUNT(*) AS n, COALESCE(SUM(priority = 'High'), 0) AS high, COALESCE(SUM(assigned_to IS NULL), 0) AS unassigned,
+         COALESCE(SUM(company_id IS NULL), 0) AS no_customer
+         FROM crm_support_tickets WHERE status NOT IN (${open})`, CLOSED_TICKETS),
+    all(`${ACTIVITY_SELECT} WHERE a.deal_id IS NULL ORDER BY a.created_at DESC, a.id DESC LIMIT ${RECENT_ACTIVITIES}`),
+    userId ? all(`${ACTIVITY_SELECT} WHERE a.deal_id IS NULL AND a.type = 'task' AND a.done_at IS NULL AND a.created_by = ?
+      ORDER BY a.due_date IS NULL, a.due_date, a.id LIMIT ${MY_TASKS}`, [userId]) : []
   ]);
   return {
+    totalCustomers: Number(customers.n),
     totalContacts: Number(contacts.n),
-    totalCompanies: Number(companies.n),
-    activeDeals: Number(deals.n),
-    pipelineValue: Number(deals.pipeline),
     openTickets: Number(tickets.n),
-    recentActivities: recent.map(presentActivity)
+    highPriorityTickets: Number(tickets.high),
+    unassignedTickets: Number(tickets.unassigned),
+    ticketsWithoutCustomer: Number(tickets.no_customer),
+    recentActivities: recent.map(presentActivity),
+    // The follow-up tasks this person wrote that are still open, soonest first (reminders come through the bell).
+    myTasks: mine.map(presentActivity)
   };
 }
 
@@ -156,10 +159,10 @@ async function requireContact(rawId) {
 
 async function getContact(rawId) {
   const row = await requireContact(rawId);
-  const [{ deals }, { tickets }, { calls }] = await Promise.all([
-    listDeals({ contactId: row.id }), require('./supportService').listTickets({ contactId: row.id }), require('../calling/callLogService').listCalls({ contactId: row.id })
+  const [{ tickets }, { calls }] = await Promise.all([
+    require('./supportService').listTickets({ contactId: row.id, limit: PAGE_MAX }), require('../calling/callLogService').listCalls({ contactId: row.id })
   ]);
-  return { contact: presentContact(row), deals, tickets, calls };
+  return { contact: presentContact(row), tickets, calls };
 }
 
 const phoneDigits = phone => {
@@ -220,18 +223,22 @@ async function updateContact(ctx, rawId, input) {
 
 // ------------------------------------------------------------------ companies
 
-const COMPANY_SELECT = 'SELECT c.*, (SELECT COUNT(*) FROM crm_contacts p WHERE p.company_id = c.id) AS contact_count FROM crm_companies c';
+const COMPANY_SELECT = `SELECT c.*, (SELECT COUNT(*) FROM crm_contacts p WHERE p.company_id = c.id) AS contact_count,
+    (SELECT COUNT(*) FROM crm_support_tickets t WHERE t.company_id = c.id AND t.status NOT IN ('Resolved', 'Closed')) AS open_tickets
+  FROM crm_companies c`;
 
 function presentCompany(r) {
-  return { id: r.id, name: r.name, website: r.website, industry: r.industry, email: r.email, phone: r.phone, notes: r.notes, contactCount: Number(r.contact_count || 0), createdAt: r.created_at, updatedAt: r.updated_at };
+  return { id: r.id, name: r.name, website: r.website, industry: r.industry, email: r.email, phone: r.phone, notes: r.notes, contactCount: Number(r.contact_count || 0), openTickets: Number(r.open_tickets || 0), createdAt: r.created_at, updatedAt: r.updated_at };
 }
 
 async function listCompanies(query = {}) {
   const where = ['1 = 1'];
   const params = [];
   if (query.q) { where.push('(c.name LIKE ? OR c.industry LIKE ? OR c.website LIKE ?)'); params.push(...Array(3).fill(likeOf(query.q))); }
-  const rows = await all(`${COMPANY_SELECT} WHERE ${where.join(' AND ')} ORDER BY c.name LIMIT ${MAX_LIST + 1}`, params);
-  return { companies: rows.slice(0, MAX_LIST).map(presentCompany), truncated: rows.length > MAX_LIST };
+  const { limit, page, offset } = pageOf(query);
+  const rows = await all(`${COMPANY_SELECT} WHERE ${where.join(' AND ')} ORDER BY c.name LIMIT ${limit} OFFSET ${offset}`, params);
+  const total = await get(`SELECT COUNT(*) AS n FROM crm_companies c WHERE ${where.join(' AND ')}`, params);
+  return { companies: rows.map(presentCompany), total: Number(total.n), page, limit, truncated: false };
 }
 
 async function requireCompany(rawId) {
@@ -242,15 +249,16 @@ async function requireCompany(rawId) {
 
 async function getCompany(rawId) {
   const row = await requireCompany(rawId);
-  const [{ contacts }, { deals }, { tickets }] = await Promise.all([listContacts({ companyId: row.id, limit: 100 }), listDeals({ companyId: row.id }), require('./supportService').listTickets({ companyId: row.id })]);
-  return { company: presentCompany(row), contacts, deals, tickets };
+  const [{ contacts, total: contactTotal }, { tickets, total: ticketTotal }] = await Promise.all([
+    listContacts({ companyId: row.id, limit: PAGE_MAX }), require('./supportService').listTickets({ companyId: row.id, limit: PAGE_MAX })]);
+  return { company: presentCompany(row), contacts, tickets, contactTotal, ticketTotal };
 }
 
-const duplicateName = err => (err.code === 'ER_DUP_ENTRY' ? httpError(409, 'A company with this name already exists.', 'DUPLICATE_COMPANY') : err);
+const duplicateName = err => (err.code === 'ER_DUP_ENTRY' ? httpError(409, 'A customer with this name already exists.', 'DUPLICATE_COMPANY') : err);
 
 async function createCompany(ctx, input) {
   const v = companySchema.parse(input || {});
-  if (!v.name) throw httpError(400, 'Enter a company name.', 'VALIDATION_ERROR');
+  if (!v.name) throw httpError(400, 'Enter the customer name.', 'VALIDATION_ERROR');
   const ins = await run(
     'INSERT INTO crm_companies (name, website, industry, email, phone, notes, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())',
     [v.name, v.website ?? null, v.industry ?? null, v.email ?? null, v.phone ?? null, v.notes ?? null, ctx.auth.userId]
@@ -269,90 +277,30 @@ async function updateCompany(ctx, rawId, input) {
   return getCompany(row.id);
 }
 
-// ------------------------------------------------------------------ deals
+// ------------------------------------------------------------------ deleting
 
-const DEAL_SELECT = `SELECT d.*, DATE_FORMAT(d.expected_close_date, '%Y-%m-%d') AS close_on, p.full_name AS contact_name, c.name AS company_name, ${NAME_SQL('u')} AS assignee_name
-  FROM crm_deals d
-  LEFT JOIN crm_contacts p ON p.id = d.contact_id
-  LEFT JOIN crm_companies c ON c.id = d.company_id
-  LEFT JOIN users u ON u.id = d.assigned_to`;
-
-function presentDeal(r) {
-  return {
-    id: r.id,
-    name: r.name,
-    contactId: r.contact_id,
-    contactName: r.contact_name || null,
-    companyId: r.company_id,
-    companyName: r.company_name || null,
-    value: r.value === null ? null : Number(r.value),
-    stage: r.stage,
-    assignedTo: r.assigned_to,
-    assigneeName: r.assignee_name || null,
-    expectedCloseDate: r.close_on || null,
-    notes: r.notes,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at
-  };
+/**
+ * Deletes a contact and erases them: their notes and tasks go with them, their calls keep only what staff
+ * performance needs (when, who called, how long) with the number, name, email and transcript erased, and the
+ * tickets they reported stay with the customer without them. Nothing identifying is written to the audit log.
+ */
+async function removeContact(ctx, rawId) {
+  const row = await requireContact(rawId);
+  const calls = await run(`UPDATE crm_call_logs SET phone = 'erased', name = NULL, email = NULL, agent_segments = NULL, customer_segments = NULL,
+      transcript_status = 'none', transcribe = 0 WHERE contact_id = ?`, [row.id]);
+  const tickets = await get('SELECT COUNT(*) AS n FROM crm_support_tickets WHERE contact_id = ?', [row.id]);
+  await run('DELETE FROM crm_contacts WHERE id = ?', [row.id]);
+  await crmAudit(ctx, 'crm.contact_deleted', { resourceType: 'crm_contact', resourceId: row.id, metadata: { callsErased: calls.changes || 0, ticketsKept: Number(tickets.n) } });
+  return { deleted: true, callsErased: calls.changes || 0, ticketsKept: Number(tickets.n) };
 }
 
-async function listDeals(query = {}) {
-  const where = ['1 = 1'];
-  const params = [];
-  if (query.q) { where.push('(d.name LIKE ? OR p.full_name LIKE ? OR c.name LIKE ?)'); params.push(...Array(3).fill(likeOf(query.q))); }
-  if (STAGES.includes(query.stage)) { where.push('d.stage = ?'); params.push(query.stage); }
-  for (const [key, col] of [['assignedTo', 'd.assigned_to'], ['contactId', 'd.contact_id'], ['companyId', 'd.company_id']]) {
-    if (query[key]) { where.push(`${col} = ?`); params.push(requireId(query[key], key)); }
-  }
-  const rows = await all(`${DEAL_SELECT} WHERE ${where.join(' AND ')} ORDER BY d.id DESC LIMIT ${MAX_LIST + 1}`, params);
-  return { deals: rows.slice(0, MAX_LIST).map(presentDeal), truncated: rows.length > MAX_LIST, stages: STAGES };
-}
-
-async function requireDeal(rawId) {
-  const row = await get(`${DEAL_SELECT} WHERE d.id = ?`, [requireId(rawId, 'deal')]);
-  if (!row) throw httpError(404, 'Deal not found.', 'NOT_FOUND');
-  return row;
-}
-
-const getDeal = async rawId => ({ deal: presentDeal(await requireDeal(rawId)) });
-
-async function createDeal(ctx, input) {
-  const v = dealSchema.parse(input || {});
-  if (!v.name) throw httpError(400, 'Enter a deal name.', 'VALIDATION_ERROR');
-  await assertContact(v.contactId);
-  await assertCompany(v.companyId);
-  await requireAssignable(v.assignedTo);
-  const companyId = v.companyId === undefined ? await companyOfContact(v.contactId) : v.companyId;
-  const ins = await run(
-    `INSERT INTO crm_deals (name, contact_id, company_id, value, stage, assigned_to, expected_close_date, notes, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
-    [v.name, v.contactId ?? null, companyId, v.value ?? null, v.stage || STAGES[0], v.assignedTo ?? null, v.expectedCloseDate ?? null, v.notes ?? null, ctx.auth.userId]
-  );
-  await crmAudit(ctx, 'crm.deal_created', { resourceType: 'crm_deal', resourceId: ins.lastID, metadata: { stage: v.stage || STAGES[0] } });
-  return getDeal(ins.lastID);
-}
-
-const DEAL_COLUMN = { name: 'name', contactId: 'contact_id', companyId: 'company_id', value: 'value', stage: 'stage', assignedTo: 'assigned_to', expectedCloseDate: 'expected_close_date', notes: 'notes' };
-
-async function updateDeal(ctx, rawId, input) {
-  const row = await requireDeal(rawId);
-  const v = dealSchema.parse(input || {});
-  await assertContact(v.contactId);
-  await assertCompany(v.companyId);
-  if (v.assignedTo !== undefined && v.assignedTo !== row.assigned_to) await requireAssignable(v.assignedTo);
-  const keys = Object.keys(v);
-  if (!keys.length) return getDeal(row.id);
-  await run(`UPDATE crm_deals SET ${keys.map(k => `${DEAL_COLUMN[k]} = ?`).join(', ')}, updated_at = UTC_TIMESTAMP() WHERE id = ?`, [...keys.map(k => v[k]), row.id]);
-  const moved = v.stage && v.stage !== row.stage;
-  if (moved) await recordChange(ctx, 'deal_id', row.id, `Stage changed from ${row.stage} to ${v.stage}.`);
-  await crmAudit(ctx, moved ? 'crm.deal_stage_changed' : 'crm.deal_updated', { resourceType: 'crm_deal', resourceId: row.id, metadata: { fields: keys, from: row.stage, to: v.stage || row.stage } });
-  return getDeal(row.id);
-}
-
-async function removeDeal(ctx, rawId) {
-  const row = await requireDeal(rawId);
-  await run('DELETE FROM crm_deals WHERE id = ?', [row.id]);
-  await crmAudit(ctx, 'crm.deal_deleted', { resourceType: 'crm_deal', resourceId: row.id });
+/** A customer is deleted only once it has no tickets (move or delete them first); its contacts stay, without it. */
+async function removeCompany(ctx, rawId) {
+  const row = await requireCompany(rawId);
+  const t = await get('SELECT COUNT(*) AS n FROM crm_support_tickets WHERE company_id = ?', [row.id]);
+  if (Number(t.n)) throw httpError(409, `This customer has ${t.n} support ticket${Number(t.n) === 1 ? '' : 's'}. Delete or move ${Number(t.n) === 1 ? 'it' : 'them'} first.`, 'CUSTOMER_HAS_TICKETS');
+  await run('DELETE FROM crm_companies WHERE id = ?', [row.id]);
+  await crmAudit(ctx, 'crm.company_deleted', { resourceType: 'crm_company', resourceId: row.id, metadata: { contactsKept: Number(row.contact_count || 0) } });
   return { deleted: true };
 }
 
@@ -362,18 +310,16 @@ async function removeDeal(ctx, rawId) {
 const PARENTS = {
   contacts: { column: 'contact_id', capability: 'crm.manage', find: requireContact },
   companies: { column: 'company_id', capability: 'crm.manage', find: requireCompany },
-  deals: { column: 'deal_id', capability: 'crm.deals', find: requireDeal },
   tickets: { column: 'ticket_id', capability: 'crm.support', find: rawId => require('./supportService').requireTicket(rawId) }
 };
 const PARENT_COLUMNS = Object.values(PARENTS).map(p => p.column);
 
 const ACTIVITY_SELECT = `SELECT a.*, DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_on, ${NAME_SQL('u')} AS author,
-    p.full_name AS contact_name, c.name AS company_name, d.name AS deal_name, t.subject AS ticket_subject
+    p.full_name AS contact_name, c.name AS company_name, t.subject AS ticket_subject
   FROM crm_activities a
   LEFT JOIN users u ON u.id = a.created_by
   LEFT JOIN crm_contacts p ON p.id = a.contact_id
   LEFT JOIN crm_companies c ON c.id = a.company_id
-  LEFT JOIN crm_deals d ON d.id = a.deal_id
   LEFT JOIN crm_support_tickets t ON t.id = a.ticket_id`;
 
 function presentActivity(r) {
@@ -385,9 +331,8 @@ function presentActivity(r) {
     done: !!r.done_at,
     contactId: r.contact_id,
     companyId: r.company_id,
-    dealId: r.deal_id,
     ticketId: r.ticket_id,
-    subject: r.contact_name || r.company_name || r.deal_name || r.ticket_subject || null,
+    subject: r.contact_name || r.company_name || r.ticket_subject || null,
     createdBy: r.author || null,
     createdAt: r.created_at
   };
@@ -426,6 +371,8 @@ async function setTaskDone(ctx, rawId, input) {
   const { done } = z.object({ done: z.boolean() }).strict().parse(input || {});
   const row = await get('SELECT * FROM crm_activities WHERE id = ?', [requireId(rawId, 'activity')]);
   if (!row) throw httpError(404, 'Activity not found.', 'NOT_FOUND');
+  // Activities of the old deals stay in the database but are no longer shown or changed.
+  if (row.deal_id) throw httpError(404, 'Activity not found.', 'NOT_FOUND');
   const parent = Object.values(PARENTS).find(p => row[p.column]);
   if (parent) assertCrm(ctx, parent.capability);
   if (row.type !== 'task') throw httpError(400, 'Only follow-up tasks can be completed.', 'VALIDATION_ERROR');
@@ -435,10 +382,9 @@ async function setTaskDone(ctx, rawId, input) {
 }
 
 module.exports = {
-  STAGES, CONTACT_STATUSES, PARENTS, overview,
-  listContacts, getContact, createContact, updateContact,
-  listCompanies, getCompany, createCompany, updateCompany,
-  listDeals, getDeal, createDeal, updateDeal, removeDeal,
+  CONTACT_STATUSES, PARENTS, overview, pageOf,
+  listContacts, getContact, createContact, updateContact, removeContact,
+  listCompanies, getCompany, createCompany, updateCompany, removeCompany,
   listActivities, addActivity, setTaskDone, recordChange,
   assertContact, assertCompany, companyOfContact, requireId, likeOf, text
 };

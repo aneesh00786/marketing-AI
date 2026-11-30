@@ -29,14 +29,23 @@ function extractJson(text) {
   }
 }
 
-function unavailableMessage(excludeProviders = []) {
-  const base = 'No AI language model is configured or reachable. Set GROQ_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY or GEMINI_API_KEY, or run Ollama locally.';
-  return excludeProviders.includes('telnyx') ? `${base} (Telnyx is not used for this feature.)` : base;
+/** No AI account connected: say which keys to add. Connected but none answered: say so. */
+function unavailableError(res) {
+  const providerKeys = require('./providerKeys');
+  if (res?.noKeys) {
+    // Still an AiUnavailableError, so features with a non-AI fallback keep working; the code says what to do.
+    const need = providerKeys.keyRequired(providerKeys.TEXT_PROVIDERS, 'AI writing');
+    return Object.assign(new AiUnavailableError(need.message), { code: 'PROVIDER_KEY_REQUIRED', status: 409, providers: need.providers });
+  }
+  const names = (res?.failedProviders || []).map(p => providerKeys.PROVIDERS[p]?.name || p);
+  return new AiUnavailableError(names.length
+    ? `Your AI provider (${names.join(', ')}) did not answer. Check the key and the credit on that account (AI & Usage → Providers), then try again.`
+    : 'No AI model answered. Check your AI providers in AI & Usage → Providers.');
 }
 
 /**
  * Calls the shared AI engine expecting JSON, validates it with a zod schema,
- * enforces the workspace AI quota and meters usage. Never returns template fallbacks:
+ * meters usage (each workspace uses its own AI account). Never returns template fallbacks:
  * when no real model answers with valid output, it throws AiUnavailableError.
  */
 /** Short, content-free description of why a reply was rejected (field paths and messages only). */
@@ -59,9 +68,7 @@ async function generateStructured({ workspaceId, prompt, system, schema, coerce 
     if (attempt > 1) await assertAiQuota(workspaceId);
     res = await aiEngine.generateAiResponse(prompt + feedback, `${system}\n\n${UNTRUSTED_RULE}\nRespond with a single valid JSON object only.`, workspaceId, { maxTokens, excludeProviders, json: true });
 
-    if (!isRealAiProvider(res?.provider)) {
-      throw new AiUnavailableError(unavailableMessage(excludeProviders));
-    }
+    if (!isRealAiProvider(res?.provider)) throw unavailableError(res);
     await recordUsage({ workspaceId, category: 'ai_text', providerKey: res.provider, referenceType, referenceId });
 
     let parsed = extractJson(res.text);
@@ -87,9 +94,7 @@ async function generateStructured({ workspaceId, prompt, system, schema, coerce 
 async function generateText({ workspaceId, prompt, system, referenceType = null, referenceId = null, maxTokens = 800, excludeProviders = [] }) {
   await assertAiQuota(workspaceId);
   const res = await aiEngine.generateAiResponse(prompt, `${system}\n\n${UNTRUSTED_RULE}`, workspaceId, { maxTokens, excludeProviders });
-  if (!isRealAiProvider(res?.provider)) {
-    throw new AiUnavailableError(unavailableMessage(excludeProviders));
-  }
+  if (!isRealAiProvider(res?.provider)) throw unavailableError(res);
   await recordUsage({ workspaceId, category: 'ai_text', providerKey: res.provider, referenceType, referenceId });
   return { text: String(res.text || '').trim(), provider: res.provider };
 }

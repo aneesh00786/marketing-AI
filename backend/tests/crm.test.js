@@ -19,8 +19,11 @@ const ok = (r, key) => { assert.equal(r.status, 200, JSON.stringify(r.data)); re
 
 const contact = (extra = {}) => crm(manager, 'POST', '/contacts', { fullName: `Person ${++seq}`, email: unique(), ...extra }).then(r => ok(r, 'contact'));
 const company = (extra = {}) => crm(manager, 'POST', '/companies', { name: `Company ${++seq}-${Date.now()}`, ...extra }).then(r => ok(r, 'company'));
-const deal = (extra = {}) => crm(manager, 'POST', '/deals', { name: `Deal ${++seq}`, ...extra }).then(r => ok(r, 'deal'));
-const ticket = (extra = {}) => crm(manager, 'POST', '/tickets', { subject: `Issue ${++seq}`, description: 'It broke', ...extra }).then(r => ok(r, 'ticket'));
+// Every ticket belongs to a customer: a new one each time unless the test names the customer or a contact.
+const ticket = async (extra = {}) => {
+  const customer = 'companyId' in extra || 'contactId' in extra ? {} : { companyId: (await company()).id };
+  return crm(manager, 'POST', '/tickets', { subject: `Issue ${++seq}`, description: 'It broke', ...customer, ...extra }).then(r => ok(r, 'ticket'));
+};
 
 async function staff(role) {
   const w = await h.createWorkspace({ name: `CRM ${role}` });
@@ -42,7 +45,7 @@ test.after(() => h.shutdown());
 
 test('being a Workspace Owner gives no CRM access: every route refuses, and /me says so', async () => {
   assert.deepEqual((await crm(outsider, 'GET', '/me')).data, { success: true, access: null });
-  for (const [method, p] of [['GET', '/overview'], ['GET', '/team'], ['GET', '/contacts'], ['POST', '/contacts'], ['GET', '/companies'], ['GET', '/deals'], ['GET', '/tickets'], ['POST', '/tickets'], ['PATCH', '/activities/1']]) {
+  for (const [method, p] of [['GET', '/overview'], ['GET', '/team'], ['GET', '/contacts'], ['POST', '/contacts'], ['GET', '/companies'], ['GET', '/tickets'], ['POST', '/tickets'], ['PATCH', '/activities/1']]) {
     const r = await crm(outsider, method, p, method === 'GET' ? undefined : {});
     assert.equal(r.status, 403, `${method} ${p}`);
     assert.equal(r.data.code, 'CRM_ACCESS_REQUIRED');
@@ -85,13 +88,12 @@ test('the platform admin (Owner of workspace 1) has full access with no grant; n
   }
   await asPlatformMember('Workspace Owner');
   const me = (await crm(person, 'GET', '/me')).data.access;
-  assert.deepEqual([me.role, me.platformAdmin, me.capabilities], ['manager', true, ['crm.view', 'crm.manage', 'crm.deals', 'crm.support']]);
+  assert.deepEqual([me.role, me.platformAdmin, me.capabilities], ['manager', true, ['crm.view', 'crm.manage', 'crm.support', 'crm.delete']]);
   assert.equal((await crm(person, 'POST', '/contacts', { fullName: `Admin made ${++seq}` })).status, 200);
-  assert.equal((await crm(person, 'POST', '/deals', { name: 'Admin deal' })).status, 200);
-  assert.equal((await crm(person, 'POST', '/tickets', { subject: 'x', description: 'y' })).status, 200);
+  assert.equal((await crm(person, 'POST', '/tickets', { subject: 'x', description: 'y', companyId: (await company()).id })).status, 200);
   assert.equal(await db().get('SELECT 1 AS x FROM crm_user_access WHERE user_id = ?', [person.userId]) ?? null, null, 'no grant was needed');
   assert.ok((await crm(manager, 'GET', '/team')).data.team.some(t => t.id === person.userId), 'can be assigned work');
-  assert.equal((await crm(manager, 'POST', '/deals', { name: 'For admin', assignedTo: person.userId })).status, 200);
+  assert.equal((await crm(manager, 'POST', '/tickets', { subject: 'For admin', description: 'y', companyId: (await company()).id, assignedTo: person.userId })).status, 200);
   const elsewhere = createToken({ userId: person.userId, workspaceId: person.workspaceId, email: person.email, role: 'Workspace Owner' });
   assert.equal((await crm({ token: elsewhere }, 'GET', '/contacts')).status, 200, 'signed in to any of their workspaces');
   assert.equal(await access().revoke(person.userId), false);
@@ -115,25 +117,22 @@ test('removing access takes effect on the next request, and an unknown role gran
   await assert.rejects(access().grant(u.userId, 'god'), /Unknown CRM role/);
 });
 
-test('roles: viewers read only; sales has no tickets; support has no deals', async () => {
+test('roles: viewers read only; sales keeps customers and contacts but works no tickets; support works tickets', async () => {
   const c = await contact();
   const co = await company();
-  const d = await deal();
   const t = await ticket();
-  for (const p of ['/overview', '/team', '/contacts', `/contacts/${c.id}`, `/contacts/${c.id}/activities`, '/companies', `/companies/${co.id}`, `/companies/${co.id}/activities`, '/deals', `/deals/${d.id}`, `/deals/${d.id}/activities`, '/tickets', `/tickets/${t.id}`, `/tickets/${t.id}/activities`]) {
+  for (const p of ['/overview', '/team', '/contacts', `/contacts/${c.id}`, `/contacts/${c.id}/activities`, '/companies', `/companies/${co.id}`, `/companies/${co.id}/activities`, '/tickets', `/tickets/${t.id}`, `/tickets/${t.id}/activities`]) {
     assert.equal((await crm(viewer, 'GET', p)).status, 200, p);
   }
   const note = { type: 'note', body: 'x' };
   const writes = {
     contacts: [['POST', '/contacts', { fullName: 'x' }], ['PATCH', `/contacts/${c.id}`, { notes: 'x' }], ['POST', `/contacts/${c.id}/activities`, note], ['POST', '/companies', { name: 'x' }], ['PATCH', `/companies/${co.id}`, { notes: 'x' }], ['POST', `/companies/${co.id}/activities`, note]],
-    deals: [['POST', '/deals', { name: 'x' }], ['PATCH', `/deals/${d.id}`, { stage: 'Won' }], ['DELETE', `/deals/${d.id}`], ['POST', `/deals/${d.id}/activities`, note]],
-    tickets: [['POST', '/tickets', { subject: 'x', description: 'y' }], ['PATCH', `/tickets/${t.id}`, { status: 'Closed' }], ['POST', `/tickets/${t.id}/activities`, note]]
+    tickets: [['POST', '/tickets', { subject: 'x', description: 'y', companyId: co.id }], ['PATCH', `/tickets/${t.id}`, { status: 'Closed' }], ['POST', `/tickets/${t.id}/activities`, note]]
   };
   for (const list of Object.values(writes)) for (const [m, p, b] of list) assert.equal((await crm(viewer, m, p, b)).status, 403, `viewer ${m} ${p}`);
   for (const [m, p, b] of writes.tickets) assert.equal((await crm(sales, m, p, b)).status, 403, `sales ${m} ${p}`);
-  for (const [m, p, b] of writes.deals) assert.equal((await crm(support, m, p, b)).status, 403, `support ${m} ${p}`);
-  assert.equal((await crm(sales, 'POST', '/deals', { name: 'mine' })).status, 200);
-  assert.equal((await crm(support, 'POST', '/tickets', { subject: 'mine', description: 'y' })).status, 200);
+  assert.equal((await crm(support, 'POST', '/tickets', { subject: 'mine', description: 'y', companyId: co.id })).status, 200);
+  assert.deepEqual(access().CRM_ROLES.sales, ['crm.view', 'crm.manage'], 'no deals any more');
   for (const u of [sales, support]) assert.equal((await crm(u, 'POST', '/contacts', { fullName: `Staff ${++seq}` })).status, 200);
 });
 
@@ -202,12 +201,13 @@ test('contacts: create, edit, view, with company, status, assignee and notes', a
   assert.deepEqual([bare.email, bare.status], [null, 'Prospect']);
 });
 
-test('the contact page shows its deals and tickets', async () => {
-  const c = await contact();
-  const d = await deal({ contactId: c.id });
+test('the contact page shows the tickets they reported (no deals)', async () => {
+  const co = await company();
+  const c = await contact({ companyId: co.id });
   const t = await ticket({ contactId: c.id });
   const r = (await crm(viewer, 'GET', `/contacts/${c.id}`)).data;
-  assert.deepEqual([r.deals.map(x => x.id), r.tickets.map(x => x.id)], [[d.id], [t.id]]);
+  assert.deepEqual(r.tickets.map(x => x.id), [t.id]);
+  assert.equal(r.deals, undefined);
 });
 
 test('invalid contacts are refused', async () => {
@@ -281,18 +281,19 @@ test('the contact list searches, filters and pages', async () => {
 
 // ------------------------------------------------------------------ companies
 
-test('companies: create, edit, search and view with contacts, deals and tickets', async () => {
+test('customers (companies): create, edit, search and view with their contacts and tickets, with open ticket counts', async () => {
   const name = `Northwind ${Date.now()}`;
   const co = await company({ name, website: 'northwind.io', industry: 'Retail', email: 'hi@northwind.io', phone: '+1 555 010 0100', notes: 'Key account' });
   assert.deepEqual([co.website, co.industry, co.email, co.phone, co.notes], ['https://northwind.io', 'Retail', 'hi@northwind.io', '+1 555 010 0100', 'Key account']);
   const up = ok(await crm(manager, 'PATCH', `/companies/${co.id}`, { industry: 'Food', notes: '' }), 'company');
   assert.deepEqual([up.industry, up.notes, up.name], ['Food', null, name]);
   const c = await contact({ companyId: co.id });
-  const d = await deal({ companyId: co.id });
   const t = await ticket({ companyId: co.id });
+  await ticket({ companyId: co.id, status: 'Closed' });
   const view = (await crm(viewer, 'GET', `/companies/${co.id}`)).data;
-  assert.equal(view.company.contactCount, 1);
-  assert.deepEqual([view.contacts.map(x => x.id), view.deals.map(x => x.id), view.tickets.map(x => x.id)], [[c.id], [d.id], [t.id]]);
+  assert.deepEqual([view.company.contactCount, view.company.openTickets], [1, 1], 'a closed ticket is not open');
+  assert.deepEqual([view.contacts.map(x => x.id), view.tickets.length, view.deals], [[c.id], 2, undefined]);
+  assert.ok(view.tickets.some(x => x.id === t.id));
   assert.deepEqual((await crm(viewer, 'GET', `/companies?q=${encodeURIComponent(name)}`)).data.companies.map(x => x.id), [co.id]);
 });
 
@@ -310,54 +311,27 @@ test('invalid companies are refused; names are unique; only web addresses are ac
   assert.ok(co.id);
 });
 
-// ------------------------------------------------------------------ deals
+// ------------------------------------------------------------------ no deals
 
-test('deals: created at New, with the contact\'s company unless one is chosen', async () => {
-  const co = await company();
-  const c = await contact({ companyId: co.id });
-  const d = await deal({ name: 'Licence', contactId: c.id, value: 12500.5, assignedTo: sales.userId, expectedCloseDate: '2026-12-31', notes: 'Renewal' });
-  assert.deepEqual([d.stage, d.value, d.contactName, d.companyId, d.companyName, d.expectedCloseDate, d.notes], ['New', 12500.5, c.fullName, co.id, co.name, '2026-12-31', 'Renewal']);
-  assert.equal((await deal({ contactId: c.id, companyId: null })).companyId, null, 'an explicit none is kept');
-  assert.equal((await deal()).value, null);
-});
-
-test('invalid deals are refused', async () => {
-  for (const body of [{ value: 5 }, { name: 'D', value: -1 }, { name: 'D', value: '5' }, { name: 'D', stage: 'Maybe' }, { name: 'D', expectedCloseDate: '2026-02-31' }]) {
-    assert.equal((await crm(manager, 'POST', '/deals', body)).status, 400, JSON.stringify(body));
+test('there is no sales pipeline: the deals API is gone, old deal data is kept but never shown', async () => {
+  for (const [m, p] of [['GET', '/deals'], ['POST', '/deals'], ['GET', '/deals/1'], ['PATCH', '/deals/1'], ['DELETE', '/deals/1'], ['GET', '/deals/1/activities']]) {
+    // No route any more: refused (the server's catch-all answers before any CRM code runs).
+    const r = await crm(manager, m, p, m === 'GET' ? undefined : {});
+    assert.ok([403, 404].includes(r.status) && !r.data?.success, `${m} ${p}: ${r.status}`);
   }
-  assert.equal((await crm(manager, 'POST', '/deals', { name: 'D', contactId: 99999999 })).data.code, 'INVALID_CONTACT');
-  assert.equal((await crm(manager, 'POST', '/deals', { name: 'D', companyId: 99999999 })).data.code, 'INVALID_COMPANY');
-  const d = await deal();
-  assert.equal((await crm(manager, 'PATCH', `/deals/${d.id}`, { contactId: 99999999 })).status, 400);
-});
-
-test('moving a deal through the stages is recorded in its history and the audit log', async () => {
-  const d = await deal();
-  for (const stage of ['Contacted', 'Qualified', 'Proposal', 'Won', 'Lost', 'New']) assert.equal(ok(await crm(sales, 'PATCH', `/deals/${d.id}`, { stage }), 'deal').stage, stage);
-  assert.equal((await crm(manager, 'PATCH', `/deals/${d.id}`, { stage: 'Nope' })).status, 400);
-  const history = (await crm(viewer, 'GET', `/deals/${d.id}/activities`)).data.activities;
-  assert.deepEqual([history.length, history[0].type, history[0].body], [6, 'change', 'Stage changed from New to Contacted.']);
-  assert.equal(Number((await db().get("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'crm.deal_stage_changed' AND resource_id = ?", [String(d.id)])).n), 6);
-  await crm(manager, 'PATCH', `/deals/${d.id}`, { stage: 'New', name: 'Renamed' });
-  assert.equal((await crm(viewer, 'GET', `/deals/${d.id}/activities`)).data.activities.length, 6, 'no change, no entry');
-});
-
-test('the deal list filters; deleting a deal removes its activities', async () => {
-  const mark = `Dq${Date.now()}`;
-  const d = await deal({ name: `${mark} one`, stage: 'Proposal' });
-  await deal({ name: `${mark} two` });
-  assert.equal((await crm(viewer, 'GET', `/deals?q=${mark}`)).data.deals.length, 2);
-  assert.equal((await crm(viewer, 'GET', `/deals?q=${mark}&stage=Proposal`)).data.deals.length, 1);
-  assert.deepEqual((await crm(viewer, 'GET', '/deals')).data.stages, ['New', 'Contacted', 'Qualified', 'Proposal', 'Won', 'Lost']);
-  await crm(manager, 'POST', `/deals/${d.id}/activities`, { type: 'note', body: 'x' });
-  assert.equal((await crm(manager, 'DELETE', `/deals/${d.id}`)).status, 200);
-  assert.equal(Number((await db().get('SELECT COUNT(*) AS n FROM crm_activities WHERE deal_id = ?', [d.id])).n), 0);
+  const old = await db().run("INSERT INTO crm_deals (name, stage, created_at, updated_at) VALUES ('Old deal', 'New', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+  const act = await db().run("INSERT INTO crm_activities (deal_id, type, body, created_at) VALUES (?, 'task', 'Old deal task', UTC_TIMESTAMP())", [old.lastID]);
+  const o = (await crm(manager, 'GET', '/overview')).data;
+  assert.ok(!o.recentActivities.some(a => a.body === 'Old deal task'));
+  assert.equal(o.activeDeals, undefined);
+  assert.equal((await crm(manager, 'PATCH', `/activities/${act.lastID}`, { done: true })).status, 404);
+  assert.ok(await db().get('SELECT 1 AS x FROM crm_deals WHERE id = ?', [old.lastID]), 'the old data is kept');
 });
 
 // ------------------------------------------------------------------ activities
 
 test('notes and tasks on each kind of record, oldest first, with type, date, author and follow-up date', async () => {
-  const records = [['contacts', await contact()], ['companies', await company()], ['deals', await deal()], ['tickets', await ticket()]];
+  const records = [['contacts', await contact()], ['companies', await company()], ['tickets', await ticket()]];
   for (const [parent, rec] of records) {
     const note = ok(await crm(manager, 'POST', `/${parent}/${rec.id}/activities`, { type: 'note', body: 'First' }), 'activity');
     const task = ok(await crm(manager, 'POST', `/${parent}/${rec.id}/activities`, { type: 'task', body: 'Second', dueDate: '2026-11-15' }), 'activity');
@@ -378,42 +352,38 @@ test('invalid activities are refused, and the system type cannot be written by a
   assert.equal((await crm(manager, 'PATCH', '/activities/99999999', { done: true })).status, 404);
 });
 
-test('record integrity: deleting a contact or company keeps deals and tickets; deleting a user keeps records', async () => {
+test('record integrity: deleting a contact or company keeps tickets; deleting a user keeps records', async () => {
   const co = await company();
   const c = await contact({ companyId: co.id });
-  const d = await deal({ contactId: c.id });
   const t = await ticket({ contactId: c.id });
   await crm(manager, 'POST', `/contacts/${c.id}/activities`, { type: 'note', body: 'x' });
   await db().run('DELETE FROM crm_contacts WHERE id = ?', [c.id]);
-  assert.equal(ok(await crm(manager, 'GET', `/deals/${d.id}`), 'deal').contactId, null);
   assert.equal(ok(await crm(manager, 'GET', `/tickets/${t.id}`), 'ticket').contactId, null);
   assert.equal(Number((await db().get('SELECT COUNT(*) AS n FROM crm_activities WHERE contact_id = ?', [c.id])).n), 0);
   await db().run('DELETE FROM crm_companies WHERE id = ?', [co.id]);
-  assert.equal(ok(await crm(manager, 'GET', `/deals/${d.id}`), 'deal').companyId, null);
-  const u = await staff('sales');
-  const owned = await deal({ assignedTo: u.userId });
+  assert.equal(ok(await crm(manager, 'GET', `/tickets/${t.id}`), 'ticket').companyId, null);
+  const u = await staff('support');
+  const owned = await ticket({ assignedTo: u.userId });
   await db().run('DELETE FROM workspace_members WHERE user_id = ?', [u.userId]);
   await db().run('DELETE FROM users WHERE id = ?', [u.userId]);
-  assert.equal(ok(await crm(manager, 'GET', `/deals/${owned.id}`), 'deal').assignedTo, null);
+  assert.equal(ok(await crm(manager, 'GET', `/tickets/${owned.id}`), 'ticket').assignedTo, null);
   assert.equal(await db().get('SELECT 1 AS x FROM crm_user_access WHERE user_id = ?', [u.userId]) ?? null, null);
 });
 
 test('former team members do not block other edits, but cannot be newly assigned', async () => {
-  const u = await staff('sales');
+  const u = await staff('support');
   const c = await contact({ assignedTo: u.userId });
-  const d = await deal({ assignedTo: u.userId });
   const t = await ticket({ assignedTo: u.userId });
   await access().revoke(u.userId);
   assert.equal((await crm(manager, 'PATCH', `/contacts/${c.id}`, { assignedTo: u.userId, notes: 'x' })).status, 200);
-  assert.equal((await crm(manager, 'PATCH', `/deals/${d.id}`, { assignedTo: u.userId, name: 'x' })).status, 200);
   assert.equal((await crm(manager, 'PATCH', `/tickets/${t.id}`, { assignedTo: u.userId, subject: 'x' })).status, 200);
-  assert.equal((await crm(manager, 'POST', '/deals', { name: 'x', assignedTo: u.userId })).data.code, 'INVALID_ASSIGNEE');
+  assert.equal((await crm(manager, 'POST', '/tickets', { subject: 'x', description: 'y', companyId: t.companyId, assignedTo: u.userId })).data.code, 'INVALID_ASSIGNEE');
   assert.ok(!(await crm(manager, 'GET', '/team')).data.team.some(m => m.id === u.userId));
 });
 
 // ------------------------------------------------------------------ support
 
-test('tickets: created Open and Medium, linked to a contact and its company', async () => {
+test('tickets: created Open and Medium under the customer, with the contact who reported it', async () => {
   const co = await company();
   const c = await contact({ companyId: co.id, phone: `+1 555 ${Date.now() % 10000000}` });
   const t = await ticket({ subject: 'Login fails', description: 'Error 500 at login', contactId: c.id, assignedTo: support.userId });
@@ -421,7 +391,27 @@ test('tickets: created Open and Medium, linked to a contact and its company', as
   assert.ok(t.assigneeName);
   assert.ok(t.createdBy);
   assert.equal((await ticket({ priority: 'High' })).priority, 'High');
-  assert.equal((await ticket({ contactId: c.id, companyId: null })).companyId, null);
+  assert.equal((await ticket({ contactId: c.id, companyId: null })).companyId, co.id, 'no customer chosen: the contact\'s');
+});
+
+test('every ticket belongs to a customer, and its contact must be at that customer', async () => {
+  const base = { subject: 'x', description: 'y' };
+  assert.equal((await crm(manager, 'POST', '/tickets', base)).data.code, 'CUSTOMER_REQUIRED');
+  const loner = await contact();
+  assert.equal((await crm(manager, 'POST', '/tickets', { ...base, contactId: loner.id })).data.code, 'CUSTOMER_REQUIRED', 'a contact with no customer is not enough');
+  const a = await company();
+  const b = await company();
+  const atB = await contact({ companyId: b.id });
+  assert.equal((await crm(manager, 'POST', '/tickets', { ...base, companyId: a.id, contactId: atB.id })).data.code, 'CONTACT_NOT_AT_CUSTOMER');
+  const ok1 = await ticket({ companyId: a.id, contactId: loner.id });
+  assert.equal(ok1.companyId, a.id, 'a contact with no customer can report for one');
+  assert.equal((await crm(manager, 'PATCH', `/tickets/${ok1.id}`, { companyId: null })).data.code, 'CUSTOMER_REQUIRED');
+  assert.equal((await crm(manager, 'PATCH', `/tickets/${ok1.id}`, { contactId: atB.id })).data.code, 'CONTACT_NOT_AT_CUSTOMER');
+  assert.equal(ok(await crm(manager, 'PATCH', `/tickets/${ok1.id}`, { companyId: b.id, contactId: atB.id }), 'ticket').companyId, b.id, 'moved to another customer with its contact');
+  // A ticket from before customers were required can be given one, and is otherwise still workable.
+  const old = await db().run("INSERT INTO crm_support_tickets (subject, description, priority, status, created_at, updated_at) VALUES ('Old', 'x', 'Medium', 'Open', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
+  assert.equal((await crm(support, 'PATCH', `/tickets/${old.lastID}`, { status: 'In Progress' })).status, 200);
+  assert.equal(ok(await crm(support, 'PATCH', `/tickets/${old.lastID}`, { companyId: a.id }), 'ticket').companyId, a.id);
 });
 
 test('invalid tickets are refused', async () => {
@@ -462,28 +452,95 @@ test('the ticket list filters', async () => {
   assert.deepEqual([(await list('')).statuses, (await list('')).priorities], [['Open', 'In Progress', 'Resolved', 'Closed'], ['Low', 'Medium', 'High']]);
 });
 
+// ------------------------------------------------------------------ deleting, paging, reminders
+
+test('only Managers delete; deleting a contact erases them, including their call details, and keeps their tickets', async () => {
+  const co = await company();
+  const c = await contact({ companyId: co.id, phone: '+44 20 7946 0123' });
+  const t = await ticket({ contactId: c.id });
+  await crm(manager, 'POST', `/contacts/${c.id}/activities`, { type: 'note', body: 'Prefers calls in the morning' });
+  const call = await db().run("INSERT INTO crm_call_logs (user_id, contact_id, phone, name, email, transcribe, transcript_status, answered, duration_seconds, agent_segments, started_at, ended_at) VALUES (?, ?, '+442079460123', 'Erase Me', 'erase@me.io', 1, 'done', 1, 95, '[]', UTC_TIMESTAMP(), UTC_TIMESTAMP())", [support.userId, c.id]);
+  for (const u of [viewer, sales, support]) assert.equal((await crm(u, 'DELETE', `/contacts/${c.id}`)).status, 403, 'needs crm.delete');
+  const r = ok(await crm(manager, 'DELETE', `/contacts/${c.id}`), 'deleted');
+  assert.equal(r, true);
+  assert.equal((await crm(manager, 'GET', `/contacts/${c.id}`)).status, 404);
+  const left = await db().get('SELECT phone, name, email, agent_segments, transcript_status, duration_seconds, user_id, contact_id FROM crm_call_logs WHERE id = ?', [call.lastID]);
+  assert.deepEqual([left.phone, left.name, left.email, left.agent_segments, left.transcript_status], ['erased', null, null, null, 'none'], 'nothing identifying is left');
+  assert.deepEqual([left.duration_seconds, left.user_id, left.contact_id], [95, support.userId, null], 'what staff figures need is kept');
+  const kept = ok(await crm(manager, 'GET', `/tickets/${t.id}`), 'ticket');
+  assert.deepEqual([kept.contactId, kept.companyId], [null, co.id], 'the ticket stays with the customer');
+  assert.equal(Number((await db().get('SELECT COUNT(*) AS n FROM crm_activities WHERE contact_id = ?', [c.id])).n), 0);
+  const audit = await db().get("SELECT metadata_json FROM audit_logs WHERE action = 'crm.contact_deleted' AND resource_id = ?", [String(c.id)]);
+  assert.ok(audit && !/Erase Me|erase@me|7946/.test(audit.metadata_json), 'the audit log keeps no personal details');
+});
+
+test('a customer is deleted only without tickets; its contacts stay; a ticket deletes with its history', async () => {
+  const co = await company();
+  const c = await contact({ companyId: co.id });
+  const t = await ticket({ companyId: co.id });
+  await crm(support, 'POST', `/tickets/${t.id}/activities`, { type: 'note', body: 'x' });
+  const blocked = await crm(manager, 'DELETE', `/companies/${co.id}`);
+  assert.deepEqual([blocked.status, blocked.data.code], [409, 'CUSTOMER_HAS_TICKETS']);
+  assert.equal((await crm(support, 'DELETE', `/tickets/${t.id}`)).status, 403, 'support cannot delete');
+  assert.equal(ok(await crm(manager, 'DELETE', `/tickets/${t.id}`), 'deleted'), true);
+  assert.equal(Number((await db().get('SELECT COUNT(*) AS n FROM crm_activities WHERE ticket_id = ?', [t.id])).n), 0);
+  assert.equal(ok(await crm(manager, 'DELETE', `/companies/${co.id}`), 'deleted'), true);
+  assert.equal(ok(await crm(manager, 'GET', `/contacts/${c.id}`), 'contact').companyId, null);
+});
+
+test('customer and ticket lists page with a total, instead of stopping at 500', async () => {
+  const mark = `Pg${Date.now()}`;
+  const co = await company({ name: `${mark} customer` });
+  for (let i = 0; i < 5; i++) await ticket({ subject: `${mark} ${i}`, companyId: co.id });
+  const p1 = (await crm(viewer, 'GET', `/tickets?q=${mark}&limit=2&page=1`)).data;
+  const p3 = (await crm(viewer, 'GET', `/tickets?q=${mark}&limit=2&page=3`)).data;
+  assert.deepEqual([p1.total, p1.tickets.length, p1.page, p3.tickets.length], [5, 2, 1, 1]);
+  assert.notDeepEqual(p1.tickets.map(t => t.id), p3.tickets.map(t => t.id));
+  const cust = (await crm(viewer, 'GET', `/companies?q=${mark}&limit=1`)).data;
+  assert.deepEqual([cust.total, cust.companies.length, cust.companies[0].openTickets], [1, 1, 5]);
+  assert.ok((await crm(viewer, 'GET', '/tickets?limit=1000')).data.limit <= 100, 'pages are capped');
+  const view = (await crm(viewer, 'GET', `/companies/${co.id}`)).data;
+  assert.equal(view.ticketTotal, 5);
+});
+
+test('my open follow-up tasks are on the dashboard, and due or overdue ones (and my High tickets) are in the bell', async () => {
+  const t = await ticket({ subject: 'Reminder ticket', priority: 'High', assignedTo: support.userId });
+  const day = n => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const overdue = ok(await crm(support, 'POST', `/tickets/${t.id}/activities`, { type: 'task', body: 'Call them back', dueDate: day(-2) }), 'activity');
+  const later = ok(await crm(support, 'POST', `/tickets/${t.id}/activities`, { type: 'task', body: 'Check in next month', dueDate: day(30) }), 'activity');
+  const mine = (await crm(support, 'GET', '/overview')).data.myTasks.map(a => a.id);
+  assert.ok(mine.includes(overdue.id) && mine.includes(later.id));
+  assert.ok(!(await crm(manager, 'GET', '/overview')).data.myTasks.some(a => a.id === overdue.id), 'only my own tasks');
+  const bell = async u => (await h.api('GET', '/api/v1/notifications', { token: u.token })).data.notifications;
+  const items = await bell(support);
+  const task = items.find(n => n.kind === 'crm_task_overdue' && n.title.includes('Call them back'));
+  assert.ok(task, JSON.stringify(items.map(n => n.kind)));
+  assert.deepEqual(task.link, { route: 'crm', section: 'support', id: t.id });
+  assert.ok(!items.some(n => n.title.includes('Check in next month')), 'not due yet');
+  assert.ok(items.some(n => n.kind === 'crm_ticket_high' && n.link.id === t.id));
+  assert.ok(!(await bell(outsider)).some(n => String(n.kind).startsWith('crm_')), 'no CRM access, no CRM reminders');
+});
+
 // ------------------------------------------------------------------ dashboard
 
-test('the dashboard counts real data: closed deals and tickets are left out', async () => {
+test('the dashboard counts open tickets (high priority, unassigned, no customer), customers and contacts', async () => {
   const before = (await crm(viewer, 'GET', '/overview')).data;
   await contact();
   await company();
-  await deal({ value: 1000 });
-  await deal({ value: 250.5, stage: 'Proposal' });
-  await deal({ value: 5000, stage: 'Won' });
-  await deal({ value: 7000, stage: 'Lost' });
   await ticket();
-  await ticket({ status: 'In Progress' });
-  await ticket({ status: 'Resolved' });
+  await ticket({ status: 'In Progress', priority: 'High', assignedTo: support.userId });
+  await ticket({ status: 'Resolved', priority: 'High' });
   await ticket({ status: 'Closed' });
+  await db().run("INSERT INTO crm_support_tickets (subject, description, priority, status, created_at, updated_at) VALUES ('No customer', 'x', 'Low', 'Open', UTC_TIMESTAMP(), UTC_TIMESTAMP())");
   const c = await contact();
   await crm(manager, 'POST', `/contacts/${c.id}/activities`, { type: 'note', body: 'Newest note' });
   const o = (await crm(viewer, 'GET', '/overview')).data;
   assert.equal(o.totalContacts, before.totalContacts + 2);
-  assert.equal(o.totalCompanies, before.totalCompanies + 1);
-  assert.equal(o.activeDeals, before.activeDeals + 2);
-  assert.equal(o.pipelineValue, before.pipelineValue + 1250.5);
-  assert.equal(o.openTickets, before.openTickets + 2);
+  assert.equal(o.totalCustomers, before.totalCustomers + 5, 'one added, and one per ticket made by the helper');
+  assert.equal(o.openTickets, before.openTickets + 3);
+  assert.equal(o.highPriorityTickets, before.highPriorityTickets + 1, 'a resolved one is not open');
+  assert.equal(o.unassignedTickets, before.unassignedTickets + 2);
+  assert.equal(o.ticketsWithoutCustomer, before.ticketsWithoutCustomer + 1);
   assert.deepEqual([o.recentActivities[0].body, o.recentActivities[0].subject, o.recentActivities[0].contactId], ['Newest note', c.fullName, c.id]);
   assert.ok(o.recentActivities.length <= 8);
 });

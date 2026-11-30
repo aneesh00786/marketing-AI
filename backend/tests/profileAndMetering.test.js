@@ -153,9 +153,9 @@ test('metering: assistant chat is metered to the signed-in workspace (not a hard
   assert.ok(calls.length >= 1);
 });
 
-test('quota: a workspace at its limit gets 429 with no AI call; other workspaces are unaffected', async () => {
+test('no monthly AI limit (each workspace pays its own provider); a workspace without an AI account is told to add one, with no AI call', async () => {
   const saved = process.env.SOCIAL_AI_MONTHLY_REQUEST_LIMIT;
-  const Q = await h.createWorkspace({ name: 'Quota full' });
+  const Q = await h.createWorkspace({ name: 'Past the old limit' });
   try {
     process.env.SOCIAL_AI_MONTHLY_REQUEST_LIMIT = '3';
     for (let i = 0; i < 3; i++) {
@@ -163,36 +163,29 @@ test('quota: a workspace at its limit gets 429 with no AI call; other workspaces
     }
     const email = await db().run("INSERT INTO emails (workspace_id, sender, subject, body, status) VALUES (?, 'Kim', 'Hi', 'Body', 'Unread')", [Q.workspaceId]);
     const calls = [];
-    const mock = h.mockFetch([aiOk(calls, '{}')]);
-    let analyze;
-    let extract;
-    let syncAnalysis;
-    try {
-      analyze = await h.api('POST', `/api/v1/emails/${email.lastID}/ai-analyze`, { token: Q.token });
-      extract = await h.api('POST', '/api/v1/products/extract-url', { token: Q.token, body: { url: 'https://quota.invalid/' } });
-      // Background inbox sync keeps working past the quota, without AI.
-      syncAnalysis = await require('../services/aiEngine').analyzeEmail({ subject: 'Urgent help', body: 'asap', sender: 'Sam' }, null, { workspaceId: Q.workspaceId, fallbackOnQuota: true });
-    } finally { mock.restore(); }
-    assert.equal(analyze.status, 429);
-    assert.equal(analyze.data.code, 'QUOTA_EXCEEDED');
-    assert.equal(extract.status, 429);
-    assert.equal(syncAnalysis.ai_priority, 'Urgent');
-    assert.deepEqual(syncAnalysis.ai_replies, []);
-    assert.equal(calls.length, 0, 'no AI call past the quota');
-    assert.equal(await usage(Q.workspaceId), 3, 'nothing recorded past the quota');
-
-    // A workspace under the limit still works.
-    const okCalls = [];
-    const ok = h.mockFetch([aiOk(okCalls, JSON.stringify({ summary: 's', priority: 'Normal', smart_replies: [] }))]);
-    const bEmail = await db().run("INSERT INTO emails (workspace_id, sender, subject, body, status) VALUES (?, 'Ann', 'Hi', 'Body', 'Unread')", [B.workspaceId]);
-    process.env.SOCIAL_AI_MONTHLY_REQUEST_LIMIT = String((await usage(B.workspaceId)) + 5);
+    const ok = h.mockFetch([aiOk(calls, JSON.stringify({ summary: 's', priority: 'Normal', smart_replies: [] }))]);
     let r;
-    try { r = await h.api('POST', `/api/v1/emails/${bEmail.lastID}/ai-analyze`, { token: B.token }); } finally { ok.restore(); }
-    assert.equal(r.status, 200);
-    assert.equal(okCalls.length, 1);
+    try { r = await h.api('POST', `/api/v1/emails/${email.lastID}/ai-analyze`, { token: Q.token }); } finally { ok.restore(); }
+    assert.equal(r.status, 200, 'the old monthly limit no longer applies');
+    assert.equal(calls.length, 1);
   } finally {
     process.env.SOCIAL_AI_MONTHLY_REQUEST_LIMIT = saved;
   }
+
+  const N = await h.createWorkspace({ name: 'No AI account', aiKey: false });
+  const email = await db().run("INSERT INTO emails (workspace_id, sender, subject, body, status) VALUES (?, 'Kim', 'Hi', 'Body', 'Unread')", [N.workspaceId]);
+  const calls = [];
+  const mock = h.mockFetch([aiOk(calls, '{}')]);
+  let analyze; let syncAnalysis;
+  try {
+    analyze = await h.api('POST', `/api/v1/emails/${email.lastID}/ai-analyze`, { token: N.token });
+    // Background inbox sync keeps working without AI.
+    syncAnalysis = await require('../services/aiEngine').analyzeEmail({ subject: 'Urgent help', body: 'asap', sender: 'Sam' }, null, { workspaceId: N.workspaceId, fallbackOnQuota: true });
+  } finally { mock.restore(); }
+  assert.equal(analyze.data.code, 'PROVIDER_KEY_REQUIRED', JSON.stringify(analyze.data));
+  assert.match(analyze.data.error, /AI & Usage → Providers/);
+  assert.equal(syncAnalysis.ai_priority, 'Urgent');
+  assert.equal(calls.length, 0, 'no AI call without the workspace\'s own key');
 });
 
 test('metering: calls without a workspace are refused instead of running unmetered', async () => {

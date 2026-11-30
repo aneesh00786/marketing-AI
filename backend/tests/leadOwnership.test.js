@@ -214,3 +214,19 @@ test('deleting several leads at once: the same rule as one at a time; others are
   assert.equal((await del(A, Array.from({ length: 501 }, (_, i) => i + 1))).status, 400);
   assert.equal((await del(A, ['x'])).status, 400);
 });
+
+test('"Select all matching": ids of every lead the filters match, across pages; members get only the leads they own; assigning them all works', async () => {
+  const made = [];
+  for (let i = 0; i < 4; i++) made.push((await create(Admin, `Pager Lead ${i}`)).id);
+  await call(Admin, 'POST', '/api/v1/leads/bulk-owner', { leadIds: made, ownerUserId: null });
+  const page1 = ids(await call(Admin, 'GET', '/api/v1/leads?limit=2&page=1&view=unassigned&q=Pager%20Lead'));
+  const page2 = ids(await call(Admin, 'GET', '/api/v1/leads?limit=2&page=2&view=unassigned&q=Pager%20Lead'));
+  assert.equal(page1.length + page2.length, 4);
+  const all = (await call(Admin, 'GET', '/api/v1/leads/ids?view=unassigned&q=Pager%20Lead')).data;
+  assert.deepEqual([...all.ids].sort(), [...made].sort());
+  assert.equal(all.truncated, false);
+  const r = await call(Admin, 'POST', '/api/v1/leads/bulk-owner', { leadIds: [page1[0], page2[0]], ownerUserId: B.userId });
+  assert.equal(r.data.changed, 2, 'one from each page');
+  assert.deepEqual((await call(B, 'GET', '/api/v1/leads/ids?q=Pager%20Lead')).data.ids.sort(), [page1[0], page2[0]].sort(), 'a member: only their own');
+  assert.deepEqual((await call(A, 'GET', '/api/v1/leads/ids?q=Pager%20Lead')).data.ids, []);
+});

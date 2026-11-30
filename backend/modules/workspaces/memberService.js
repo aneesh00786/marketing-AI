@@ -3,7 +3,7 @@ const mailTabs = require('../../lib/mailTabs');
 const { z } = require('zod');
 const { run, get, all, withTransaction } = require('../../db/database');
 const { audit } = require('../../lib/audit');
-const { ROLES } = require('../../lib/permissions');
+const roles = require('../../lib/workspaceRoles');
 const emailService = require('../../services/emailService');
 const authService = require('../../services/authService');
 const grants = require('../../lib/capabilityGrants');
@@ -91,11 +91,14 @@ async function listMembers(ctx) {
   // Mail Center tabs per member (no column before migration 066: everyone has all tabs).
   const tabRows = await all('SELECT user_id, mail_tabs_json FROM workspace_members WHERE workspace_id = ?', [ws(ctx)]).catch(() => []);
   const tabsOf = m => mailTabsView(m.role, tabRows.find(r => r.user_id === m.user_id)?.mail_tabs_json ?? null);
+  // Each role's permissions (designations are per workspace), for the grant checkboxes.
+  const roleCaps = new Map();
+  for (const r of new Set(members.map(m => m.role))) roleCaps.set(r, await roles.roleCapabilities(ws(ctx), r));
   const grantsOf = userId => {
     const out = {};
     for (const cap of Object.keys(grants.GRANTABLE)) {
       const m = members.find(x => x.user_id === userId);
-      const e = m && m.status === 'Active' ? grants.eligibility(m.role, cap) : 'not_eligible';
+      const e = m && m.status === 'Active' ? grants.eligibility(roleCaps.get(m.role) || new Set(), cap) : 'not_eligible';
       out[cap] = e === 'eligible' && grantRows.some(r => r.user_id === userId && r.capability === cap) ? 'granted' : e;
     }
     return out;
@@ -126,14 +129,14 @@ async function listMembers(ctx) {
     crmRoles: platformAdmin ? Object.keys(crmAccess.CRM_ROLES) : null,
     grantable: manage ? Object.entries(grants.GRANTABLE).map(([capability, g]) => ({ capability, label: g.label, requires: g.requires })) : [],
     invitations,
-    roles: ROLES,
+    roles: await roles.roleNames(ws(ctx)),
     canManage: manage,
     canManageOwners: manage && isOwner(ctx)
   };
 }
 
-function assertRoleAllowed(ctx, role) {
-  if (!ROLES.includes(role)) throw httpError(400, `Role must be one of: ${ROLES.join(', ')}.`, 'VALIDATION_ERROR');
+async function assertRoleAllowed(ctx, role) {
+  if (!await roles.roleExists(ws(ctx), role)) throw httpError(400, `"${role}" is not a role of this workspace. Choose one of: ${(await roles.roleNames(ws(ctx))).join(', ')}.`, 'VALIDATION_ERROR');
   if (role === OWNER && !isOwner(ctx)) throw httpError(403, 'Only a Workspace Owner can grant the Owner role.', 'OWNER_ONLY');
 }
 
@@ -161,7 +164,7 @@ async function sendInvitationEmail(ctx, inv, token) {
 
 async function invite(ctx, input) {
   const v = z.object({ email: z.string().trim().toLowerCase().max(255).refine(e => EMAIL_RE.test(e), 'Enter a valid email address.'), role: z.string(), modules: z.array(z.string().max(40)).max(20).optional() }).strict().parse(input || {});
-  assertRoleAllowed(ctx, v.role);
+  await assertRoleAllowed(ctx, v.role);
   // Owners/Admins always get every section; otherwise the chosen sections (none chosen = all).
   const moduleJson = v.modules && !moduleAccess.FULL_ACCESS_ROLES.includes(v.role) ? JSON.stringify(moduleAccess.cleanList(v.modules)) : null;
   const member = await get(
@@ -236,7 +239,7 @@ async function ownersLeftAfter(workspaceId, excludingUserId) {
 
 async function changeRole(ctx, rawUserId, input) {
   const { role } = z.object({ role: z.string() }).strict().parse(input || {});
-  assertRoleAllowed(ctx, role);
+  await assertRoleAllowed(ctx, role);
   const m = await requireOtherMember(ctx, rawUserId);
   if (m.role === role) return { userId: m.user_id, role };
   if (m.role === OWNER && await ownersLeftAfter(ws(ctx), m.user_id) < 1) throw httpError(409, 'A workspace must keep at least one Owner.', 'LAST_OWNER');
@@ -263,8 +266,9 @@ async function removeMember(ctx, rawUserId) {
 /** Removes grants the member's role does not qualify for (role null: all of them), with an audit entry each. */
 async function dropIneligibleGrants(ctx, userId, role, why) {
   const rows = await all('SELECT id, capability FROM workspace_member_capability_grants WHERE workspace_id = ? AND user_id = ?', [ws(ctx), userId]).catch(() => []);
+  const roleCaps = role ? await roles.roleCapabilities(ws(ctx), role) : new Set();
   for (const r of rows) {
-    if (role && grants.eligibility(role, r.capability) === 'eligible') continue;
+    if (role && grants.eligibility(roleCaps, r.capability) === 'eligible') continue;
     const del = await run('DELETE FROM workspace_member_capability_grants WHERE id = ? AND workspace_id = ?', [r.id, ws(ctx)]);
     if (del.changes) await audit(ctx, 'workspace.capability_revoked', { resourceType: 'workspace_member', resourceId: userId, metadata: { capability: r.capability, reason: why } });
   }
@@ -278,7 +282,7 @@ async function requireGrantTarget(ctx, rawUserId, capability) {
 /** Grants a grantable capability to an eligible member (role includes the prerequisite). Idempotent. */
 async function grantCapability(ctx, rawUserId, capability) {
   const m = await requireGrantTarget(ctx, rawUserId, capability);
-  const e = grants.eligibility(m.role, capability);
+  const e = grants.eligibility(await roles.roleCapabilities(ws(ctx), m.role), capability);
   if (e === 'role') throw httpError(409, `The ${m.role} role already includes this permission.`, 'ALREADY_IN_ROLE');
   if (e !== 'eligible') throw httpError(409, `The ${m.role} role cannot be given "${grants.GRANTABLE[capability].label}" (it needs ${grants.GRANTABLE[capability].requires} first).`, 'NOT_ELIGIBLE');
   const ins = await run('INSERT IGNORE INTO workspace_member_capability_grants (workspace_id, user_id, capability, granted_by, granted_at) VALUES (?, ?, ?, ?, UTC_TIMESTAMP())',

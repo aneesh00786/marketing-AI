@@ -17,14 +17,16 @@ const { isPlatformAdmin, isPlatformAdminSql } = require('../../lib/platformAdmin
  *
  *   crm.view     read everything in the CRM
  *   crm.manage   create and edit contacts and companies, and their notes and tasks
- *   crm.deals    create, edit, move and delete deals
  *   crm.support  create and update support tickets
+ *   crm.delete   delete customers, contacts and tickets (a contact's deletion also erases their call details)
  */
+// The CRM is for supporting customers: no sales pipeline. Sales keeps customers and contacts up to date;
+// Support also works support tickets; Manager can also delete records (and erase a person's data on request).
 const CRM_ROLES = {
   viewer: ['crm.view'],
-  sales: ['crm.view', 'crm.manage', 'crm.deals'],
+  sales: ['crm.view', 'crm.manage'],
   support: ['crm.view', 'crm.manage', 'crm.support'],
-  manager: ['crm.view', 'crm.manage', 'crm.deals', 'crm.support']
+  manager: ['crm.view', 'crm.manage', 'crm.support', 'crm.delete']
 };
 
 function httpError(status, message, code = 'BAD_REQUEST', details) {

@@ -461,7 +461,7 @@ test('Create with AI: needs a prompt or a link; a bad website or no AI model giv
     aiEngine.generateAiResponse = async () => ({ provider: 'Marketech.ai Core', text: 'canned' });
     const none = await t(A, 'POST', '/generate', { prompt: 'Spring sale' });
     assert.equal(none.status, 503);
-    assert.match(none.data.error, /No AI language model is configured/);
+    assert.match(none.data.error, /No AI model answered|AI & Usage → Providers/);
     const viewer = await h.addMember(A.workspaceId, 'Viewer');
     assert.equal((await t(viewer, 'POST', '/generate', { prompt: 'Spring sale' })).status, 403);
   } finally {

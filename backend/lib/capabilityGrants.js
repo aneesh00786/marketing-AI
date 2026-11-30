@@ -7,7 +7,7 @@
  * capabilities and nothing more.
  */
 const { all } = require('../db/database');
-const { capabilitiesForRole } = require('./permissions');
+const { roleCapabilities } = require('./workspaceRoles');
 
 const GRANTABLE = {
   // A Member writes email but does not send it; this lets one member send as well.
@@ -29,26 +29,29 @@ const GRANTABLE = {
   'performance.schedule_reports': { requires: 'analytics.view', label: 'Schedule performance reports' }
 };
 
-/** 'role' (already included), 'eligible' (may be granted) or 'not_eligible' for this role. */
-function eligibility(role, capability) {
+/**
+ * 'role' (already included), 'eligible' (may be granted) or 'not_eligible', given the role's permissions (a Set from
+ * workspaceRoles.roleCapabilities: roles are designations each workspace defines).
+ */
+function eligibility(roleCaps, capability) {
   const g = GRANTABLE[capability];
   if (!g) return 'not_eligible';
-  const caps = capabilitiesForRole(role);
-  if (caps.has(capability)) return 'role';
-  return caps.has(g.requires) ? 'eligible' : 'not_eligible';
+  if (roleCaps.has(capability)) return 'role';
+  return roleCaps.has(g.requires) ? 'eligible' : 'not_eligible';
 }
 
-/** The member's capabilities: role capabilities plus grants the role currently qualifies for. */
+/** The member's capabilities: their role's (designation's) capabilities plus grants it currently qualifies for. */
 async function effectiveCapabilities(workspaceId, userId, role) {
-  const caps = capabilitiesForRole(role);
+  const roleCaps = await roleCapabilities(workspaceId, role);
+  const caps = new Set(roleCaps);
   let rows = [];
   try {
     rows = await all('SELECT capability FROM workspace_member_capability_grants WHERE workspace_id = ? AND user_id = ?', [workspaceId, userId]);
   } catch {
-    return capabilitiesForRole(role); // fail closed: role only
+    return caps; // fail closed: role only
   }
   for (const r of rows) {
-    if (eligibility(role, r.capability) === 'eligible') caps.add(r.capability);
+    if (eligibility(roleCaps, r.capability) === 'eligible') caps.add(r.capability);
   }
   return caps;
 }

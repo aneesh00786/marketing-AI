@@ -7,17 +7,21 @@ const CACHE_MS = 5 * 60 * 1000;
 // Below this many credits a voice conversation cannot start or ends at once (about one minute of talk).
 const MIN_CREDITS = parseInt(process.env.VOICE_MIN_CREDITS || '700', 10);
 
-let cache = null;
+// Per workspace: each workspace uses its own ElevenLabs account.
+const cache = new Map();
 
 async function readJson(res) {
   try { return await res.json(); } catch (e) { return {}; }
 }
 
-async function checkVoiceStatus() {
-  const key = process.env.ELEVENLABS_API_KEY;
-  const agentId = process.env.ELEVENLABS_AGENT_ID;
+async function checkVoiceStatus(workspaceId) {
+  const conn = (await require('../lib/providerKeys').loadKeys(workspaceId)).elevenlabs;
+  const key = conn?.apiKey;
+  const agentId = conn?.settings?.agentId;
   if (!key || !agentId) {
-    return { available: false, status: 'not_configured', message: 'The voice agent is not set up: no ElevenLabs API key or agent ID is configured.' };
+    return { available: false, status: 'not_configured', message: key
+      ? 'Add your ElevenLabs Agent ID in AI & Usage → Providers to talk to Mark.'
+      : 'Mark\'s voice needs your own ElevenLabs account: add the API key and Agent ID in AI & Usage → Providers.' };
   }
   const headers = { 'xi-api-key': key };
 
@@ -54,7 +58,7 @@ async function checkVoiceStatus() {
     return {
       available: false,
       status: 'no_credits',
-      message: 'There are no voice credits left on the ElevenLabs account, so the voice agent cannot start a conversation.',
+      message: 'There are no voice credits left on your ElevenLabs account, so Mark cannot start a conversation. Buy credit on ElevenLabs to continue.',
       remainingCredits: remaining,
       creditLimit: limit,
       plan: s.tier || null,
@@ -64,21 +68,22 @@ async function checkVoiceStatus() {
   return { available: true, status: 'ok', message: 'Voice agent is ready.', remainingCredits: remaining, creditLimit: limit, plan: s.tier || null, resetsAt };
 }
 
-async function getVoiceStatus({ fresh = false } = {}) {
-  if (!fresh && cache && Date.now() - cache.at < CACHE_MS) return cache.value;
+async function getVoiceStatus({ fresh = false, workspaceId = null } = {}) {
+  const hit = cache.get(workspaceId);
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   let value;
   try {
-    value = await checkVoiceStatus();
+    value = await checkVoiceStatus(workspaceId);
   } catch (err) {
     value = { available: null, status: 'unknown', message: `Voice readiness could not be checked: ${err.message}` };
   }
   value.checkedAt = new Date().toISOString();
-  cache = { at: Date.now(), value };
+  cache.set(workspaceId, { at: Date.now(), value });
   return value;
 }
 
-function clearVoiceStatusCache() {
-  cache = null;
+function clearVoiceStatusCache(workspaceId) {
+  if (workspaceId === undefined) cache.clear(); else cache.delete(workspaceId);
 }
 
 module.exports = { getVoiceStatus, clearVoiceStatusCache, MIN_CREDITS };

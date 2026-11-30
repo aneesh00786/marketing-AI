@@ -40,6 +40,8 @@ const id = req => {
 };
 const aiLimiter = rateLimit({ windowMs: 60 * 1000, max: Number(process.env.STUDIO_AI_RATE_PER_MIN || 20), keyFn: req => `studio-ai:${req.auth?.workspaceId}`, message: 'Too many AI requests; wait a minute.' });
 const key = req => ({ requestKey: req.body?.requestKey });
+// The workspace's own image, video and voice keys for the rest of the request (lib/providerKeys.js).
+router.use(require('../../../lib/providerKeys').middleware());
 
 router.get('/capabilities', wrap(async (req, res) => res.json({ success: true, capabilities: aiMedia.capabilities(), platforms: gen.PLATFORMS, formats: gen.FORMATS, styles: gen.STYLES, purposes: gen.PURPOSES })));
 

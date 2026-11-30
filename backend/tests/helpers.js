@@ -69,6 +69,8 @@ async function prepareDatabase() {
     const { run } = require('../db/database');
     await run("UPDATE background_jobs SET status = 'cancelled' WHERE status IN ('queued', 'running')");
     await run("UPDATE publishing_jobs SET status = 'cancelled' WHERE status IN ('queued', 'running')");
+    // The platform workspace (1) has its own AI account too, like every workspace in these tests.
+    await connectProvider(1, 'groq');
   })();
   return prepared;
 }
@@ -76,7 +78,20 @@ async function prepareDatabase() {
 const db = () => require('../db/database');
 
 /** Creates an isolated workspace with one member of the given role and returns a signed token. */
-async function createWorkspace({ role = 'Workspace Owner', name = 'Test Workspace' } = {}) {
+/**
+ * Connects a workspace's own provider account (lib/providerKeys.js), stored encrypted as the app stores it.
+ * Test workspaces get a Groq key by default: AI calls in tests go to the mocked Groq endpoint with it.
+ */
+async function connectProvider(workspaceId, provider, apiKey = process.env.GROQ_API_KEY || 'test-groq-key', settings = {}) {
+  const { run } = db();
+  const secretBox = require('../lib/secretBox');
+  await run(`INSERT INTO workspace_provider_keys (workspace_id, provider, key_ciphertext, key_last4, settings_json, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'connected', UTC_TIMESTAMP(), UTC_TIMESTAMP())
+    ON DUPLICATE KEY UPDATE key_ciphertext = VALUES(key_ciphertext), key_last4 = VALUES(key_last4), settings_json = VALUES(settings_json), status = 'connected'`,
+  [workspaceId, provider, secretBox.encrypt(apiKey), apiKey.slice(-4), JSON.stringify(settings)]);
+}
+
+async function createWorkspace({ role = 'Workspace Owner', name = 'Test Workspace', aiKey = true } = {}) {
   const { run } = db();
   const { createToken, hashPassword } = require('../services/authService');
   const suffix = crypto.randomBytes(6).toString('hex');
@@ -93,6 +108,7 @@ async function createWorkspace({ role = 'Workspace Owner', name = 'Test Workspac
     "INSERT INTO workspace_members (workspace_id, user_id, role, status, created_at) VALUES (?, ?, ?, 'Active', UTC_TIMESTAMP())",
     [wsRes.lastID, user.lastID, role]
   );
+  if (aiKey) await connectProvider(wsRes.lastID, 'groq');
   const { capabilitiesForRole } = require('../lib/permissions');
   return {
     workspaceId: wsRes.lastID,
@@ -268,6 +284,7 @@ async function verifiedSender(member, workspaceId, email = null) {
 module.exports = {
   verifiedSender,
   prepareDatabase,
+  connectProvider,
   createWorkspace,
   addMember,
   createAccount,

@@ -61,10 +61,12 @@ async function run(body, book, extraRoutes = [], headers) {
 }
 const uniq = () => Math.random().toString(36).slice(2, 7);
 
+// Each workspace connects its own Google Places key (AI & Usage → Providers).
+const workspace = async opts => { const w = await h.createWorkspace(opts); await h.connectProvider(w.workspaceId, 'google_places', 'test-places-key-coverage'); return w; };
+
 test.before(async () => {
   await h.prepareDatabase();
-  process.env.GOOGLE_PLACES_API_KEY = 'test-places-key-coverage';
-  A = await h.createWorkspace({ name: 'Coverage' });
+  A = await workspace({ name: 'Coverage' });
   prodA = (await db().run("INSERT INTO digital_products (workspace_id, name, description, target_audience, status, created_at) VALUES (?, 'VanSales App', 'Order booking for van sales teams', 'Distributors with field sales reps', 'Active', UTC_TIMESTAMP())", [A.workspaceId])).lastID;
 });
 test.after(() => h.shutdown());
@@ -153,7 +155,7 @@ test('budgets are enforced on the server and explained', async () => {
 });
 
 test('the daily Google request budget caps a search and then refuses new ones', async () => {
-  const ws = await h.createWorkspace({ name: 'Daily budget' });
+  const ws = await workspace({ name: 'Daily budget' });
   const prod = (await db().run("INSERT INTO digital_products (workspace_id, name, status, created_at) VALUES (?, 'P', 'Active', UTC_TIMESTAMP())", [ws.workspaceId])).lastID;
   process.env.LEAD_DISCOVERY_DAILY_REQUESTS = '3';
   try {

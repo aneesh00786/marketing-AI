@@ -78,6 +78,58 @@ router.put(['/api/v1/business-profile', '/api/business-profile'], member, requir
   res.json({ success: true, message: 'Business profile updated successfully', businessProfile: r.profile });
 }));
 
+// Designations (roles below Owner and Admin): anyone who sees the team may read them; Owners and Admins edit them.
+const designations = require('../../lib/workspaceRoles');
+// AI & Usage (Owners/Admins): the workspace's own AI and third-party accounts (keys are never returned) and usage.
+const providerKeys = require('../../lib/providerKeys');
+const manageWs = [member, requireCapability('workspace.manage')];
+router.get('/api/v1/workspace/ai-providers', ...manageWs, wrap(async (req, res) => {
+  res.json({ success: true, ...(await providerKeys.list(req.auth.workspaceId, { withBalances: req.query.balances === '1' })) });
+}));
+router.put('/api/v1/workspace/ai-providers/:provider', ...manageWs, wrap(async (req, res) => {
+  const v = z.object({ apiKey: z.string().max(500).optional(), settings: z.record(z.string().max(200)).optional() }).strict().parse(req.body || {});
+  const r = await providerKeys.save(req.auth.workspaceId, req.params.provider, v, req.auth.userId);
+  // Never the key itself: only which provider, whether a new key was given and the result.
+  await audit(req, 'workspace.ai_provider_saved', { resourceType: 'ai_provider', metadata: { provider: req.params.provider, newKey: !!v.apiKey, status: r.status } });
+  if (req.params.provider === 'elevenlabs') require('../../services/voiceStatus').clearVoiceStatusCache(req.auth.workspaceId);
+  res.json({ success: true, result: r, ...(await providerKeys.list(req.auth.workspaceId)) });
+}));
+router.post('/api/v1/workspace/ai-providers/:provider/check', ...manageWs, wrap(async (req, res) => {
+  const r = await providerKeys.recheck(req.auth.workspaceId, req.params.provider);
+  res.json({ success: true, result: r, ...(await providerKeys.list(req.auth.workspaceId, { withBalances: true })) });
+}));
+router.delete('/api/v1/workspace/ai-providers/:provider', ...manageWs, wrap(async (req, res) => {
+  await providerKeys.remove(req.auth.workspaceId, req.params.provider);
+  await audit(req, 'workspace.ai_provider_removed', { resourceType: 'ai_provider', metadata: { provider: req.params.provider } });
+  if (req.params.provider === 'elevenlabs') require('../../services/voiceStatus').clearVoiceStatusCache(req.auth.workspaceId);
+  res.json({ success: true, ...(await providerKeys.list(req.auth.workspaceId)) });
+}));
+router.put('/api/v1/workspace/ai-preferences', ...manageWs, wrap(async (req, res) => {
+  const v = z.object({ textProvider: z.string().max(32).nullable().optional(), imageProvider: z.string().max(32).nullable().optional() }).strict().parse(req.body || {});
+  const prefs = await providerKeys.setPreferences(req.auth.workspaceId, v, req.auth.userId);
+  await audit(req, 'workspace.ai_preferences_changed', { resourceType: 'workspace', metadata: prefs });
+  res.json({ success: true, ...prefs });
+}));
+router.get('/api/v1/workspace/usage', ...manageWs, wrap(async (req, res) => {
+  await require('../../services/voiceSessions').settle(req.auth.workspaceId).catch(() => null);
+  res.json({ success: true, ...(await require('../../lib/usageReport').summary(req.auth.workspaceId)) });
+}));
+router.get('/api/v1/workspace/roles', member, requireCapability('members.view'), wrap(async (req, res) => res.json({ success: true, ...(await designations.listRoles(req.auth.workspaceId)) })));
+router.post('/api/v1/workspace/roles', member, requireCapability('members.manage'), wrap(async (req, res) => {
+  const r = await designations.createRole(req.auth.workspaceId, req.auth.userId, req.body || {});
+  await audit(req, 'workspace.role_created', { resourceType: 'workspace_role', resourceId: r.id, metadata: { name: r.name, capabilities: r.capabilities } });
+  res.json({ success: true, role: r });
+}));
+router.patch('/api/v1/workspace/roles/:id', member, requireCapability('members.manage'), wrap(async (req, res) => {
+  const r = await designations.updateRole(req.auth.workspaceId, req.params.id, req.body || {});
+  await audit(req, 'workspace.role_updated', { resourceType: 'workspace_role', resourceId: r.id, metadata: { from: r.from, name: r.name, added: r.added, removed: r.removed } });
+  res.json({ success: true, role: r });
+}));
+router.delete('/api/v1/workspace/roles/:id', member, requireCapability('members.manage'), wrap(async (req, res) => {
+  const r = await designations.deleteRole(req.auth.workspaceId, req.params.id);
+  await audit(req, 'workspace.role_deleted', { resourceType: 'workspace_role', resourceId: r.id, metadata: { name: r.name } });
+  res.json({ success: true, ...r });
+}));
 router.get('/api/v1/workspace/members', member, requireCapability('members.view'), wrap(async (req, res) => res.json({ success: true, ...(await members.listMembers(req)) })));
 router.post('/api/v1/workspace/invitations', member, requireCapability('members.manage'), inviteLimit, wrap(async (req, res) => res.json({ success: true, ...(await members.invite(req, req.body)) })));
 router.post('/api/v1/workspace/invitations/:id/resend', member, requireCapability('members.manage'), inviteLimit, wrap(async (req, res) => res.json({ success: true, ...(await members.resend(req, req.params.id)) })));

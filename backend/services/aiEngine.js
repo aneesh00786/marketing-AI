@@ -28,189 +28,19 @@ async function generateAiResponse(prompt, systemInstruction = '', workspaceId = 
     };
   }
 
-  // 1. Try Telnyx AI Inference (Ultra-Fast Real-Time Voice & LLM Engine with Meta-Llama-3.1-8B-Instruct)
-  const apiKeyTelnyx = process.env.TELNYX_API_KEY;
-  if (apiKeyTelnyx && apiKeyTelnyx.startsWith('KEY01') && !excluded.has('telnyx')) {
+  // The workspace's own AI accounts (AI & Usage → Providers), its chosen provider first. The platform's keys are
+  // never used for a workspace; with none connected, the caller gets the built-in reply marked noKeys.
+  const chain = (await require('../lib/providerKeys').textChain(workspaceId)).filter(c => !excluded.has(c.provider));
+  const sys = systemInstruction || 'You are Mark, personal executive AI assistant and strategic business advisor to the founder. Be concise, elegant, and highly actionable.';
+  const failures = [];
+  for (const c of chain) {
     try {
-      const isDraft = /\b(draft|write|compose|campaign|email|article|full plan)\b/i.test(query);
-      const telnyxSys = systemInstruction || 
-        'You are Mark, personal executive AI assistant, B2B marketing strategist, and strategic business advisor to the founder. You converse naturally and warmly like a real human. Keep spoken replies concise (1-2 natural sentences) unless asked to draft a full article. Never dump repetitive bullet templates. If asked something unethical or out of scope, politely state that you do not have permission or capability to do that.';
-      
-      const telnyxRes = await fetch('https://api.telnyx.com/v2/ai/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKeyTelnyx}`
-        },
-        body: JSON.stringify({
-          model: 'meta-llama/Meta-Llama-3.1-8B-Instruct',
-          messages: [
-            { role: 'system', content: telnyxSys },
-            { role: 'user', content: query }
-          ],
-          temperature: 0.7,
-          max_tokens: maxTokens || (isDraft ? 350 : 90)
-        })
-      });
-
-      if (telnyxRes.ok) {
-        const data = await telnyxRes.json();
-        const replyText = data.choices?.[0]?.message?.content?.trim();
-        if (replyText) {
-          return { text: replyText, provider: 'Telnyx Voice AI (Fast Llama 3.1 8B)' };
-        }
-      }
+      const out = await TEXT_CALLS[c.provider](c, { query, sys, maxTokens, json: !!options.json });
+      if (out && out.text) return out;
+      failures.push(c.provider);
     } catch (e) {
-      console.warn('Telnyx AI inference skipped:', e.message);
-    }
-  }
-
-  // 2. Try Local Ollama (100% Free, Private, Offline) if running
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1200);
-    const ollamaRes = await fetch('http://localhost:11434/api/generate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: process.env.OLLAMA_MODEL || 'llama3',
-        prompt: `${systemInstruction ? systemInstruction + '\n\n' : ''}User: ${query}\nAssistant:`,
-        stream: false
-      }),
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-    if (ollamaRes.ok) {
-      const data = await ollamaRes.json();
-      if (data.response) {
-        return { text: data.response.trim(), provider: 'Local Ollama (Llama 3)' };
-      }
-    }
-  } catch (e) {
-    // Ollama not running or timed out; proceed to cloud providers
-  }
-
-  // 3. Try Groq (Ultra-fast ~300ms latency, free tier available)
-  const apiKeyGroq = process.env.GROQ_API_KEY;
-  if (apiKeyGroq) {
-    // Groq retires models; the default must be one it still serves (set GROQ_MODEL to choose another).
-    const groqModel = process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
-    const body = JSON.stringify({
-      model: groqModel,
-      messages: [
-        { role: 'system', content: systemInstruction || 'You are Mark, personal executive AI assistant and strategic business advisor to the founder. Be concise, elegant, and highly actionable.' },
-        { role: 'user', content: query }
-      ],
-      // Callers that parse JSON ask for Groq's JSON mode, which stops malformed JSON (e.g. an unescaped quote).
-      temperature: options.json ? 0.3 : 0.7,
-      ...(options.json ? { response_format: { type: 'json_object' } } : {}),
-      max_tokens: maxTokens || 800
-    });
-    try {
-      // Groq limits tokens per minute; on a busy minute it says how long to wait, so wait and try again.
-      for (let attempt = 1, waited = 0; ; attempt++) {
-        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKeyGroq}` },
-          body
-        });
-        const data = await res.json();
-        if (data.choices?.[0]?.message?.content) {
-          return { text: data.choices[0].message.content.trim(), provider: `Groq (${groqModel})` };
-        }
-        // In JSON mode Groq rejects a reply that is not valid JSON (json_validate_failed); asking again usually succeeds.
-        const invalidJson = res.status === 400 && data.error?.code === 'json_validate_failed';
-        const wait = res.status === 429 ? groqRetryDelayMs(res, data) : invalidJson ? 0 : null;
-        if (wait !== null && attempt < GROQ_MAX_ATTEMPTS && waited + wait <= GROQ_MAX_WAIT_MS) {
-          waited += wait;
-          await new Promise(resolve => setTimeout(resolve, wait));
-          continue;
-        }
-        // Say why, so a refused key or a retired model is not silently reported as "AI unavailable".
-        console.warn(`Groq did not answer (HTTP ${res.status}, model ${groqModel}): ${String(data.error?.message || 'no reply text').slice(0, 200)}`);
-        break;
-      }
-    } catch (e) {
-      console.warn('Groq inference skipped:', e.message);
-    }
-  }
-
-  // 3. Try OpenAI (GPT-4o-mini)
-  const apiKeyOpenAI = process.env.OPENAI_API_KEY;
-  if (apiKeyOpenAI) {
-    try {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKeyOpenAI}`
-        },
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-          messages: [
-            { role: 'system', content: systemInstruction || 'You are Mark, personal executive AI assistant and strategic business advisor to the founder.' },
-            { role: 'user', content: query }
-          ],
-          temperature: 0.7,
-          max_tokens: maxTokens || 800
-        })
-      });
-      const data = await res.json();
-      if (data.choices?.[0]?.message?.content) {
-        return { text: data.choices[0].message.content.trim(), provider: 'OpenAI (GPT-4o-mini)' };
-      }
-    } catch (e) {
-      console.warn('OpenAI inference skipped:', e.message);
-    }
-  }
-
-  // 4. Try OpenRouter
-  const apiKeyOpenRouter = process.env.OPENROUTER_API_KEY;
-  if (apiKeyOpenRouter) {
-    try {
-      const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKeyOpenRouter}`
-        },
-        body: JSON.stringify({
-          model: process.env.OPENROUTER_MODEL || 'meta-llama/llama-3.1-8b-instruct:free',
-          ...(maxTokens ? { max_tokens: maxTokens } : {}),
-          messages: [
-            { role: 'system', content: systemInstruction || 'You are Mark, personal executive AI assistant and strategic business advisor to the founder.' },
-            { role: 'user', content: query }
-          ]
-        })
-      });
-      const data = await res.json();
-      if (data.choices?.[0]?.message?.content) {
-        return { text: data.choices[0].message.content.trim(), provider: 'OpenRouter' };
-      }
-    } catch (e) {
-      console.warn('OpenRouter inference skipped:', e.message);
-    }
-  }
-
-  // 5. Try Google Gemini
-  const apiKeyGemini = process.env.GEMINI_API_KEY;
-  if (apiKeyGemini) {
-    try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL || 'gemini-1.5-flash'}:generateContent?key=${apiKeyGemini}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${systemInstruction}\n\nUser Question: ${query}` }] }]
-        })
-      });
-      const data = await res.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) {
-        return { text: text.trim(), provider: 'Google Gemini 1.5 Flash' };
-      }
-    } catch (e) {
-      console.warn('Gemini inference skipped:', e.message);
+      failures.push(c.provider);
+      console.warn(`${c.provider} inference skipped:`, e.message);
     }
   }
 
@@ -218,9 +48,74 @@ async function generateAiResponse(prompt, systemInstruction = '', workspaceId = 
   // Accurately answers questions, composes custom copy, explains concepts, and holds genuine conversations
   return {
     text: generateDynamicContextualReply(query, systemInstruction),
-    provider: 'Marketech.ai Conversational AI'
+    provider: 'Marketech.ai Conversational AI',
+    // No AI account connected (noKeys) or none of them answered (failedProviders).
+    noKeys: !chain.length,
+    failedProviders: failures
   };
 }
+
+/** One call per provider, with the workspace's key and model. Returns { text, provider } or null. */
+const TEXT_CALLS = {
+  async groq(c, { query, sys, maxTokens, json }) {
+    // Groq retires models; the default must be one it still serves (choose another in the provider's options).
+    const model = c.model || 'openai/gpt-oss-20b';
+    const body = JSON.stringify({
+      model,
+      messages: [{ role: 'system', content: sys }, { role: 'user', content: query }],
+      // Callers that parse JSON ask for Groq's JSON mode, which stops malformed JSON (e.g. an unescaped quote).
+      temperature: json ? 0.3 : 0.7,
+      ...(json ? { response_format: { type: 'json_object' } } : {}),
+      max_tokens: maxTokens || 800
+    });
+    // Groq limits tokens per minute; on a busy minute it says how long to wait, so wait and try again.
+    for (let attempt = 1, waited = 0; ; attempt++) {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.apiKey}` }, body });
+      const data = await res.json();
+      if (data.choices?.[0]?.message?.content) return { text: data.choices[0].message.content.trim(), provider: `Groq (${model})` };
+      // In JSON mode Groq rejects a reply that is not valid JSON (json_validate_failed); asking again usually succeeds.
+      const invalidJson = res.status === 400 && data.error?.code === 'json_validate_failed';
+      const wait = res.status === 429 ? groqRetryDelayMs(res, data) : invalidJson ? 0 : null;
+      if (wait !== null && attempt < GROQ_MAX_ATTEMPTS && waited + wait <= GROQ_MAX_WAIT_MS) {
+        waited += wait;
+        await new Promise(resolve => setTimeout(resolve, wait));
+        continue;
+      }
+      // Say why, so a refused key or a retired model is not silently reported as "AI unavailable".
+      console.warn(`Groq did not answer (HTTP ${res.status}, model ${model}): ${String(data.error?.message || 'no reply text').slice(0, 200)}`);
+      return null;
+    }
+  },
+  async openai(c, { query, sys, maxTokens }) {
+    const model = c.model || 'gpt-4o-mini';
+    const res = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.apiKey}` },
+      body: JSON.stringify({ model, messages: [{ role: 'system', content: sys }, { role: 'user', content: query }], temperature: 0.7, max_tokens: maxTokens || 800 })
+    });
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content ? { text: data.choices[0].message.content.trim(), provider: `OpenAI (${model})` } : null;
+  },
+  async openrouter(c, { query, sys, maxTokens }) {
+    const model = c.model || 'meta-llama/llama-3.1-8b-instruct';
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${c.apiKey}` },
+      body: JSON.stringify({ model, ...(maxTokens ? { max_tokens: maxTokens } : {}), messages: [{ role: 'system', content: sys }, { role: 'user', content: query }] })
+    });
+    const data = await res.json();
+    return data.choices?.[0]?.message?.content ? { text: data.choices[0].message.content.trim(), provider: `OpenRouter (${model})` } : null;
+  },
+  async gemini(c, { query, sys }) {
+    const model = c.model || 'gemini-1.5-flash';
+    // The key goes in a header, never in the URL (URLs end up in logs).
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': c.apiKey },
+      body: JSON.stringify({ contents: [{ parts: [{ text: `${sys}\n\nUser Question: ${query}` }] }] })
+    });
+    const data = await res.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    return text ? { text: text.trim(), provider: `Google Gemini (${model})` } : null;
+  }
+};
 
 /**
  * Intelligent Generative Parser: Interprets any question and responds with deep domain expertise
@@ -497,8 +392,8 @@ Respond in valid JSON ONLY with this exact structure:
       }
     }
   } catch (err) {
-    // The quota is enforced, not bypassed with the page heuristics below.
-    if (err.code === 'QUOTA_EXCEEDED' || !meter.workspaceId) throw err;
+    // "Add your AI key" is reported, not hidden behind the page heuristics below.
+    if (err.code === 'QUOTA_EXCEEDED' || err.code === 'PROVIDER_KEY_REQUIRED' || !meter.workspaceId) throw err;
     console.warn('AI feature extraction parse fallback:', err.message);
   }
 
@@ -649,6 +544,10 @@ Respond in JSON ONLY with:
       referenceType: meter.referenceType || 'email',
       referenceId: meter.referenceId || null
     });
+    if (aiRes?.noKeys) {
+      const providerKeys = require('../lib/providerKeys');
+      throw providerKeys.keyRequired(providerKeys.TEXT_PROVIDERS, 'AI email analysis');
+    }
     if (aiRes && aiRes.text) {
       const match = aiRes.text.match(/\{[\s\S]*\}/);
       if (match) {
@@ -661,7 +560,8 @@ Respond in JSON ONLY with:
       }
     }
   } catch (e) {
-    if (!meter.workspaceId || (e.code === 'QUOTA_EXCEEDED' && !meter.fallbackOnQuota)) throw e;
+    // An explicit request says when the workspace has no AI account; background sync falls back quietly.
+    if (!meter.workspaceId || (['QUOTA_EXCEEDED', 'PROVIDER_KEY_REQUIRED'].includes(e.code) && !meter.fallbackOnQuota)) throw e;
     console.warn('analyzeEmail fallback:', e.message);
   }
 

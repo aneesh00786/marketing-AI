@@ -9,7 +9,6 @@ const crm = require('./crmService');
  */
 const TICKET_STATUSES = ['Open', 'In Progress', 'Resolved', 'Closed'];
 const PRIORITIES = ['Low', 'Medium', 'High'];
-const MAX_LIST = 500;
 const id = z.number().int().positive();
 
 const ticketSchema = z.object({
@@ -62,8 +61,10 @@ async function listTickets(query = {}) {
   for (const [key, col] of [['contactId', 't.contact_id'], ['companyId', 't.company_id']]) {
     if (query[key]) { where.push(`${col} = ?`); params.push(crm.requireId(query[key], key)); }
   }
-  const rows = await all(`${TICKET_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.id DESC LIMIT ${MAX_LIST + 1}`, params);
-  return { tickets: rows.slice(0, MAX_LIST).map(present), truncated: rows.length > MAX_LIST, statuses: TICKET_STATUSES, priorities: PRIORITIES };
+  const { limit, page, offset } = crm.pageOf(query);
+  const rows = await all(`${TICKET_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.id DESC LIMIT ${limit} OFFSET ${offset}`, params);
+  const total = await get(`SELECT COUNT(*) AS n FROM crm_support_tickets t LEFT JOIN crm_contacts p ON p.id = t.contact_id LEFT JOIN crm_companies c ON c.id = t.company_id WHERE ${where.join(' AND ')}`, params);
+  return { tickets: rows.map(present), total: Number(total.n), page, limit, truncated: false, statuses: TICKET_STATUSES, priorities: PRIORITIES };
 }
 
 async function requireTicket(rawId) {
@@ -74,6 +75,18 @@ async function requireTicket(rawId) {
 
 const getTicket = async rawId => ({ ticket: present(await requireTicket(rawId)) });
 
+/**
+ * Every ticket belongs to a customer (crm_companies): the one chosen, or the reporting contact's. The contact,
+ * when given, is the person at that customer who reported it, so a contact of another customer is refused.
+ */
+async function checkCustomerAndContact(companyId, contactId) {
+  if (!companyId) throw httpError(400, 'Choose the customer this issue is for.', 'CUSTOMER_REQUIRED');
+  if (contactId) {
+    const c = await crm.companyOfContact(contactId);
+    if (c && Number(c) !== Number(companyId)) throw httpError(400, 'This contact belongs to another customer.', 'CONTACT_NOT_AT_CUSTOMER');
+  }
+}
+
 async function createTicket(ctx, input) {
   const v = ticketSchema.parse(input || {});
   if (!v.subject) throw httpError(400, 'Enter a subject.', 'VALIDATION_ERROR');
@@ -81,7 +94,8 @@ async function createTicket(ctx, input) {
   await crm.assertContact(v.contactId);
   await crm.assertCompany(v.companyId);
   await requireAssignable(v.assignedTo);
-  const companyId = v.companyId === undefined ? await crm.companyOfContact(v.contactId) : v.companyId;
+  const companyId = v.companyId === undefined || v.companyId === null ? await crm.companyOfContact(v.contactId) : v.companyId;
+  await checkCustomerAndContact(companyId, v.contactId);
   const ins = await run(
     `INSERT INTO crm_support_tickets (subject, description, contact_id, company_id, priority, status, assigned_to, created_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`,
@@ -98,6 +112,14 @@ async function updateTicket(ctx, rawId, input) {
   const v = ticketSchema.parse(input || {});
   await crm.assertContact(v.contactId);
   await crm.assertCompany(v.companyId);
+  // Moving a ticket to another customer or contact keeps the two consistent; a ticket never loses its customer.
+  if (v.companyId !== undefined || v.contactId !== undefined) {
+    if (v.companyId === null) throw httpError(400, 'A ticket always belongs to a customer.', 'CUSTOMER_REQUIRED');
+    const companyId = v.companyId !== undefined ? v.companyId : row.company_id;
+    const contactId = v.contactId !== undefined ? v.contactId : row.contact_id;
+    // Tickets made before customers were required may have none: they can still be updated otherwise.
+    if (companyId || v.companyId !== undefined) await checkCustomerAndContact(companyId, contactId);
+  }
   const reassigned = v.assignedTo !== undefined && v.assignedTo !== row.assigned_to;
   if (reassigned) await requireAssignable(v.assignedTo);
   const keys = Object.keys(v);
@@ -111,4 +133,12 @@ async function updateTicket(ctx, rawId, input) {
   return { ticket: present(fresh) };
 }
 
-module.exports = { TICKET_STATUSES, PRIORITIES, listTickets, requireTicket, getTicket, createTicket, updateTicket };
+/** Deletes a ticket and its notes, tasks and history. */
+async function removeTicket(ctx, rawId) {
+  const row = await requireTicket(rawId);
+  await run('DELETE FROM crm_support_tickets WHERE id = ?', [row.id]);
+  await crmAudit(ctx, 'crm.ticket_deleted', { resourceType: 'crm_ticket', resourceId: row.id, metadata: { status: row.status } });
+  return { deleted: true };
+}
+
+module.exports = { TICKET_STATUSES, PRIORITIES, listTickets, requireTicket, getTicket, createTicket, updateTicket, removeTicket };

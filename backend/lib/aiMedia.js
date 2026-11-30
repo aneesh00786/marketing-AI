@@ -3,13 +3,15 @@
  *
  * Every provider has the same shape, so the Content Studio never names a provider:
  *   { key, kind, label, model(), configured(), capabilities, generate(input) | start(input) + poll(jobId) }
- * Providers are enabled by their API keys on the server (never sent to the browser). Which one is
- * used: AI_IMAGE_PROVIDER / AI_VIDEO_PROVIDER / AI_VOICE_PROVIDER, else the first configured one.
+ * Providers use the workspace's own API keys (lib/providerKeys.js, read with keyFor() inside the workspace scope
+ * the Studio routes and jobs set). The platform's keys are never used. Which one is used: the workspace's chosen
+ * image provider, else the first connected one.
  *
  * Credits are Marketech.ai's own usage units (AI_CREDITS_*); provider prices are not hardcoded:
  * an estimated USD cost is shown only when AI_COST_* is set for that provider.
  * Tests replace providers with setProviderForTests: they never reach a real provider.
  */
+const { keyFor, settingsFor, preferred } = require('./providerKeys');
 const TIMEOUT_MS = () => Number(process.env.AI_MEDIA_TIMEOUT_MS || 120000);
 
 function providerError(message, { code = 'PROVIDER_ERROR', status = 502, retryable = false } = {}) {
@@ -55,7 +57,7 @@ const ASPECTS = ['1:1', '4:5', '9:16', '16:9', '4:3', '3:4'];
 const openaiImage = {
   key: 'openai', kind: 'image', label: 'OpenAI Images',
   model: () => process.env.OPENAI_IMAGE_MODEL || 'gpt-image-1',
-  configured: () => !!process.env.OPENAI_API_KEY,
+  configured: () => !!keyFor('openai'),
   // gpt-image models take reference images (product photos, logo, style) through the edits endpoint.
   get capabilities() { return { maxVariations: 4, aspects: ['1:1', '4:5', '9:16', '16:9', '4:3', '3:4'], referenceImages: !this.model().startsWith('dall-e'), maxReferenceImages: 4, textInImage: true }; },
   async generate({ prompt, aspect = '1:1', variations = 1, references = [] }) {
@@ -68,14 +70,14 @@ const openaiImage = {
       form.append('n', String(Math.min(4, variations)));
       form.append('size', size);
       for (const [i, r] of references.slice(0, 4).entries()) form.append('image[]', new Blob([r.buffer], { type: r.mime }), `reference-${i + 1}.${r.mime.split('/')[1] || 'png'}`);
-      const d = await call('https://api.openai.com/v1/images/edits', { headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}` }, body: form, label: this.label });
+      const d = await call('https://api.openai.com/v1/images/edits', { headers: { Authorization: `Bearer ${keyFor('openai')}` }, body: form, label: this.label });
       const images = (d.data || []).filter(x => x.b64_json).map(x => Buffer.from(x.b64_json, 'base64'));
       if (!images.length) throw providerError(`${this.label} returned no image.`, { retryable: true });
       return { images, model, requestId: d.created ? String(d.created) : null };
     }
     const body = { model, prompt, n: Math.min(4, variations), size, ...(model.startsWith('dall-e') ? { response_format: 'b64_json' } : {}) };
     const d = await call('https://api.openai.com/v1/images/generations', {
-      headers: { Authorization: `Bearer ${process.env.OPENAI_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), label: this.label
+      headers: { Authorization: `Bearer ${keyFor('openai')}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), label: this.label
     });
     const images = [];
     for (const x of d.data || []) {
@@ -90,13 +92,13 @@ const openaiImage = {
 const falFlux = {
   key: 'flux', kind: 'image', label: 'FLUX (fal.ai)',
   model: () => process.env.FAL_FLUX_MODEL || 'fal-ai/flux/schnell',
-  configured: () => !!process.env.FAL_KEY,
+  configured: () => !!keyFor('fal'),
   capabilities: { maxVariations: 4, aspects: ['1:1', '9:16', '16:9', '4:3', '3:4'], referenceImages: false, textInImage: false },
   async generate({ prompt, aspect = '1:1', variations = 1 }) {
     const image_size = { '1:1': 'square_hd', '16:9': 'landscape_16_9', '9:16': 'portrait_16_9', '4:3': 'landscape_4_3', '3:4': 'portrait_4_3', '4:5': 'portrait_4_3' }[aspect] || 'square_hd';
     const model = this.model();
     const d = await call(`https://fal.run/${model}`, {
-      headers: { Authorization: `Key ${process.env.FAL_KEY}`, 'Content-Type': 'application/json' },
+      headers: { Authorization: `Key ${keyFor('fal')}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prompt, image_size, num_images: Math.min(4, variations) }), label: this.label
     });
     const images = [];
@@ -112,10 +114,10 @@ const RUNWAY_BASE = 'https://api.dev.runwayml.com';
 const runway = {
   key: 'runway', kind: 'video', label: 'Runway',
   model: () => process.env.RUNWAY_VIDEO_MODEL || 'gen4_turbo',
-  configured: () => !!process.env.RUNWAY_API_KEY,
+  configured: () => !!keyFor('runway'),
   // Runway's gen4 models animate a starting image: text-to-video runs as poster image -> video.
   capabilities: { textToVideo: false, imageToVideo: true, durations: [5, 10], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4'], audio: false },
-  headers() { return { Authorization: `Bearer ${process.env.RUNWAY_API_KEY}`, 'X-Runway-Version': '2024-11-06', 'Content-Type': 'application/json' }; },
+  headers() { return { Authorization: `Bearer ${keyFor('runway')}`, 'X-Runway-Version': '2024-11-06', 'Content-Type': 'application/json' }; },
   async start({ prompt, imageDataUri, aspect = '16:9', durationSeconds = 5 }) {
     if (!imageDataUri) throw providerError('Runway needs a starting image for the video.', { code: 'CAPABILITY', status: 400 });
     const ratio = { '16:9': '1280:720', '9:16': '720:1280', '1:1': '960:960', '4:3': '1104:832', '3:4': '832:1104' }[aspect] || '1280:720';
@@ -139,12 +141,12 @@ const runway = {
 const elevenlabs = {
   key: 'elevenlabs', kind: 'voice', label: 'ElevenLabs',
   model: () => process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2',
-  configured: () => !!process.env.ELEVENLABS_API_KEY,
+  configured: () => !!keyFor('elevenlabs'),
   capabilities: { maxChars: 5000 },
   async generate({ text, voiceId }) {
-    const voice = voiceId || process.env.ELEVENLABS_VOICE_ID || '21m00Tcm4TlvDq8EZOHo';
+    const voice = voiceId || settingsFor('elevenlabs').voiceId || '21m00Tcm4TlvDq8EZOHo';
     const audio = await call(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
-      headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY, 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
+      headers: { 'xi-api-key': keyFor('elevenlabs'), 'Content-Type': 'application/json', Accept: 'audio/mpeg' },
       body: JSON.stringify({ text: String(text).slice(0, 5000), model_id: this.model() }), binary: true, label: this.label
     });
     return { audio, model: this.model() };
@@ -158,13 +160,14 @@ const overrides = {};
 /** Tests: replace the provider of a kind (null restores the real ones). */
 function setProviderForTests(kind, provider) { overrides[kind] = provider; }
 
-const ENV_PICK = { image: 'AI_IMAGE_PROVIDER', video: 'AI_VIDEO_PROVIDER', voice: 'AI_VOICE_PROVIDER' };
-/** The provider used for a kind, or null when none is configured. */
+// The workspace's image choice names the account (openai / fal); the FLUX provider runs on fal.
+const ACCOUNT_OF = { openai: 'openai', flux: 'fal', runway: 'runway', elevenlabs: 'elevenlabs' };
+/** The provider used for a kind with the workspace's keys, or null when none is connected. */
 function providerFor(kind) {
   if (overrides[kind]) return overrides[kind];
   const list = PROVIDERS[kind] || [];
-  const wanted = process.env[ENV_PICK[kind]];
-  return list.find(p => p.key === wanted && p.configured()) || list.find(p => p.configured()) || null;
+  const wanted = preferred(kind);
+  return list.find(p => ACCOUNT_OF[p.key] === wanted && p.configured()) || list.find(p => p.configured()) || null;
 }
 
 /** What can be generated here (shown in the Studio; no keys). */
@@ -173,7 +176,7 @@ function capabilities() {
   for (const kind of Object.keys(PROVIDERS)) {
     const p = providerFor(kind);
     out[kind] = p ? { available: true, provider: p.key, label: p.label, model: p.model(), ...p.capabilities }
-      : { available: false, reason: { image: 'Add OPENAI_API_KEY or FAL_KEY on the server to generate images.', video: 'Add RUNWAY_API_KEY on the server to generate videos.', voice: 'Add ELEVENLABS_API_KEY on the server for AI voice-over.' }[kind] };
+      : { available: false, code: 'PROVIDER_KEY_REQUIRED', reason: { image: 'To generate images, add your OpenAI or fal API key in AI & Usage → Providers.', video: 'To generate videos, add your Runway API key in AI & Usage → Providers.', voice: 'For AI voice-over, add your ElevenLabs API key in AI & Usage → Providers.' }[kind] };
   }
   out.videoEditing = require('./videoTools').available()
     ? { available: true } : { available: false, reason: 'Install FFmpeg on the server (or set FFMPEG_PATH) to trim videos, add subtitles and voice-over.' };

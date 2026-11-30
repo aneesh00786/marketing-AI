@@ -64,11 +64,13 @@ async function searchWith(who, body, pages, extraRoutes = []) {
 const base = (extra = {}) => ({ businessType: `Wholesale distributors ${Math.random().toString(36).slice(2, 7)}`, countryCode: 'IN', productId: prodA, aiQualify: false, ...extra });
 const productFor = async ws => (await db().run("INSERT INTO digital_products (workspace_id, name, status, created_at) VALUES (?, 'Route Planner', 'Active', UTC_TIMESTAMP())", [ws.workspaceId])).lastID;
 
+// Each workspace connects its own Google Places key (AI & Usage → Providers).
+const workspace = async opts => { const w = await h.createWorkspace(opts); await h.connectProvider(w.workspaceId, 'google_places', KEY); return w; };
+
 test.before(async () => {
   await h.prepareDatabase();
-  process.env.GOOGLE_PLACES_API_KEY = KEY;
-  A = await h.createWorkspace({ name: 'Discovery A' });
-  B = await h.createWorkspace({ name: 'Discovery B' });
+  A = await workspace({ name: 'Discovery A' });
+  B = await workspace({ name: 'Discovery B' });
   prodA = (await db().run("INSERT INTO digital_products (workspace_id, name, description, target_audience, features_json, status, created_at) VALUES (?, 'VanSales App', 'Mobile order booking for van sales teams', 'FMCG distributors with field sales reps', '[\"order booking\",\"route planning\"]', 'Active', UTC_TIMESTAMP())", [A.workspaceId])).lastID;
   prodB = (await db().run("INSERT INTO digital_products (workspace_id, name, status, created_at) VALUES (?, 'Other Product', 'Active', UTC_TIMESTAMP())", [B.workspaceId])).lastID;
 });
@@ -199,15 +201,17 @@ test('quota errors, timeouts, malformed responses and partial results are report
   } finally { delete process.env.PLACES_TIMEOUT_MS; }
 });
 
-test('missing API key: clear 503 and nothing sent to Google', async () => {
-  delete process.env.GOOGLE_PLACES_API_KEY;
+test('no Google Places key of its own: a clear message and nothing sent to Google (the server key is never used)', async () => {
+  await db().run("DELETE FROM workspace_provider_keys WHERE workspace_id = ? AND provider = 'google_places'", [A.workspaceId]);
+  process.env.GOOGLE_PLACES_API_KEY = 'server-key-never-used';
   try {
     const cfg = await api(A, 'GET', '/config');
     assert.equal(cfg.data.config.configured, false);
     const { r, calls } = await searchWith(A, base(), [{ places: [place(1)] }]);
-    assert.deepEqual([r.status, r.data.code], [503, 'PLACES_NOT_CONFIGURED']);
+    assert.deepEqual([r.status, r.data.code], [409, 'PLACES_NOT_CONFIGURED']);
+    assert.match(r.data.error, /AI & Usage/);
     assert.equal(calls.length, 0);
-  } finally { process.env.GOOGLE_PLACES_API_KEY = KEY; }
+  } finally { delete process.env.GOOGLE_PLACES_API_KEY; await h.connectProvider(A.workspaceId, 'google_places', KEY); }
   const cfg = await api(A, 'GET', '/config');
   assert.equal(cfg.data.config.configured, true);
   assert.equal(cfg.data.config.maxResults, 300);
@@ -217,7 +221,7 @@ test('missing API key: clear 503 and nothing sent to Google', async () => {
 });
 
 test('duplicates: place id, phone and website domain are reliable; a name-only match is only a warning', async () => {
-  const ws = await h.createWorkspace({ name: 'Dedup' });
+  const ws = await workspace({ name: 'Dedup' });
   const wsProduct = await productFor(ws);
   await db().run("INSERT INTO leads (workspace_id, name, phone, email, company_name, status, created_at) VALUES (?, 'Ravi', '0484-2000701', NULL, NULL, 'New', UTC_TIMESTAMP())", [ws.workspaceId]);
   await db().run("INSERT INTO leads (workspace_id, name, email, company_name, status, created_at) VALUES (?, 'Asha', 'asha@business702.in', NULL, 'New', UTC_TIMESTAMP())", [ws.workspaceId]);
@@ -242,7 +246,7 @@ test('duplicates: place id, phone and website domain are reliable; a name-only m
 });
 
 test('a repeat search skips businesses already in the leads and keeps paging until it has the number of new ones', async () => {
-  const ws = await h.createWorkspace({ name: 'New only' });
+  const ws = await workspace({ name: 'New only' });
   const wsProduct = await productFor(ws);
   const first = await searchWith(ws, base({ productId: wsProduct, businessType: 'Wholesalers', maxResults: 3 }), [{ places: [place(601), place(602), place(603)] }]);
   assert.equal(first.r.status, 200, JSON.stringify(first.r.data));
@@ -485,7 +489,7 @@ test('"who should I target?" suggests business types for the product, and says s
 });
 
 test('recent searches list the user\'s own settings (no Google content), newest first, one per distinct search', async () => {
-  const ws = await h.createWorkspace({ name: 'Recent' });
+  const ws = await workspace({ name: 'Recent' });
   const wsProduct = await productFor(ws);
   const s1 = { productId: wsProduct, businessType: 'Bakeries', city: 'Kochi', region: 'Kerala', scope: 'city', fields: ['phone', 'email'] };
   await searchWith(ws, base(s1), [{ places: [place(891)] }]);
@@ -593,7 +597,7 @@ test('live details for an imported lead are fetched from Google and not stored',
 });
 
 test('cost controls: repeated identical searches and the daily limit are refused', async () => {
-  const ws = await h.createWorkspace({ name: 'Limits' });
+  const ws = await workspace({ name: 'Limits' });
   const wsProduct = await productFor(ws);
   const body = base({ productId: wsProduct });
   const first = await searchWith(ws, body, [{ places: [place(970)] }]);

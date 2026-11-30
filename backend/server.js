@@ -231,6 +231,8 @@ app.use('/api/v1/budgets', budgetRouter);
 app.use('/api/v1/performance', require('./modules/performance/routes'));
 // Notifications (the bell): each person's own, with read state.
 app.use('/api/v1/notifications', require('./modules/notifications/routes'));
+// Scheduler: the workspace calendar (demos, appointments, meetings, calls, tasks). Every workspace, unlike the old Demos list.
+app.use('/api/v1/scheduler', require('./modules/scheduler/routes'));
 // The signed-in user's workspaces: list, create, switch (every workspace; before the legacy gate).
 app.use(workspacesRouter);
 
@@ -242,7 +244,7 @@ app.use(workspacesRouter);
 app.get(['/api/v1/voice/status', '/api/voice/status'], async (req, res, next) => {
   try {
     if (!req.auth) return res.status(401).json({ success: false, error: 'Authentication required.', code: 'UNAUTHENTICATED' });
-    res.json({ success: true, voice: await voiceStatus.getVoiceStatus({ fresh: req.query.fresh === '1' }) });
+    res.json({ success: true, voice: await voiceStatus.getVoiceStatus({ fresh: req.query.fresh === '1', workspaceId: req.auth.workspaceId }) });
   } catch (err) {
     next(err);
   }
@@ -252,11 +254,17 @@ app.get(['/api/v1/voice/status', '/api/voice/status'], async (req, res, next) =>
 app.get(['/api/v1/voice/signed-url', '/api/signed-url', '/api/voice/signed-url'], async (req, res) => {
   try {
     if (!req.auth) return res.status(401).json({ success: false, error: 'Authentication required.', code: 'UNAUTHENTICATED' });
-    const apiKey = process.env.ELEVENLABS_API_KEY;
-    const agentId = process.env.ELEVENLABS_AGENT_ID;
+    // The workspace's own ElevenLabs account (AI & Usage → Providers); the platform's key is never used.
+    const conn = (await require('./lib/providerKeys').loadKeys(req.auth.workspaceId)).elevenlabs;
+    const apiKey = conn?.apiKey;
+    const agentId = conn?.settings?.agentId;
     if (!apiKey || !agentId) {
-      return res.status(503).json({ success: false, code: 'VOICE_NOT_CONFIGURED', error: 'The voice agent is not set up: ELEVENLABS_API_KEY or ELEVENLABS_AGENT_ID is missing on the server.' });
+      return res.status(409).json({ success: false, code: 'PROVIDER_KEY_REQUIRED', error: apiKey
+        ? 'Add your ElevenLabs Agent ID in AI & Usage → Providers to talk to Mark.'
+        : 'Mark\'s voice needs your own ElevenLabs account. A workspace Owner or Admin can add the API key and Agent ID in AI & Usage → Providers.' });
     }
+    // Minutes of earlier conversations that never reported their end are recorded now (in the background).
+    require('./services/voiceSessions').settle(req.auth.workspaceId).catch(() => null);
 
     const response = await fetch(`https://api.elevenlabs.io/v1/convai/conversation/get_signed_url?agent_id=${encodeURIComponent(agentId)}`, {
       headers: { 'xi-api-key': apiKey }
@@ -273,6 +281,25 @@ app.get(['/api/v1/voice/signed-url', '/api/signed-url', '/api/voice/signed-url']
       signed_url: data.signed_url,
       agentId: agentId
     });
+  } catch (err) {
+    console.error('Error generating ElevenLabs signed URL:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// A Mark conversation started / ended (its minutes are read from ElevenLabs, never from the browser).
+app.post('/api/v1/voice/sessions', async (req, res) => {
+  try {
+    if (!req.auth) return res.status(401).json({ success: false, error: 'Authentication required.', code: 'UNAUTHENTICATED' });
+    res.json({ success: true, ...(await require('./services/voiceSessions').started(req.auth.workspaceId, req.auth.userId, req.body?.conversationId)) });
+  } catch (err) {
+    res.status(err.status || 500).json({ success: false, error: err.message, code: err.code });
+  }
+});
+app.post('/api/v1/voice/sessions/:conversationId/end', async (req, res) => {
+  try {
+    if (!req.auth) return res.status(401).json({ success: false, error: 'Authentication required.', code: 'UNAUTHENTICATED' });
+    res.json({ success: true, ...(await require('./services/voiceSessions').ended(req.auth.workspaceId, req.params.conversationId)) });
   } catch (err) {
     console.error('Error generating ElevenLabs signed URL:', err);
     res.status(500).json({ error: err.message });
@@ -1131,7 +1158,7 @@ app.get(['/api/status'], (req, res) => {
     status: 'online',
     agent_name: 'MARK // Executive AI Voice OS',
     voice_engine: 'ElevenLabs Conversational AI',
-    agent_id: process.env.ELEVENLABS_AGENT_ID,
+    agent_id: null,
     lan_ip: lanIp,
     mobile_url: `http://${lanIp}:${PORT}`,
     features: { productEmails: require('./lib/features').productEmailsEnabled() }

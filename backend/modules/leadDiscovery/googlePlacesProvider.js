@@ -25,7 +25,9 @@ const DETAIL_FIELDS = ['id', 'displayName', 'formattedAddress', 'addressComponen
   'googleMapsUri', 'nationalPhoneNumber', 'internationalPhoneNumber', 'websiteUri', 'rating', 'userRatingCount', 'location'];
 
 const timeoutMs = () => parseInt(process.env.PLACES_TIMEOUT_MS || '10000', 10);
-const isConfigured = () => !!process.env.GOOGLE_PLACES_API_KEY;
+// The workspace's own Google Places key (lib/providerKeys.js; set by the Lead Discovery routes).
+const placesKey = () => require('../../lib/providerKeys').keyFor('google_places');
+const isConfigured = () => !!placesKey();
 
 /** Countries are ISO 3166-1 alpha-2 codes; the English name comes from the runtime's CLDR data. */
 const regionNames = new Intl.DisplayNames(['en'], { type: 'region' });
@@ -73,11 +75,11 @@ function classifyGoogle(status, body) {
 }
 
 async function call(path, { method = 'GET', json, fields }) {
-  if (!isConfigured()) throw new ProviderError({ message: 'Google Places is not set up (GOOGLE_PLACES_API_KEY is missing on the server).', code: 'SETUP_REQUIRED' });
+  if (!isConfigured()) throw new ProviderError({ message: 'Lead discovery needs your own Google Places API key. A workspace Owner or Admin can add it in AI & Usage → Providers.', code: 'SETUP_REQUIRED' });
   const { body } = await providerRequest(`${BASE}${path}`, {
     method,
     json,
-    headers: { 'X-Goog-Api-Key': process.env.GOOGLE_PLACES_API_KEY, 'X-Goog-FieldMask': fields.join(',') },
+    headers: { 'X-Goog-Api-Key': placesKey(), 'X-Goog-FieldMask': fields.join(',') },
     timeoutMs: timeoutMs(),
     classify: classifyGoogle,
     label: 'Google Places'
