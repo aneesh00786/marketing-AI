@@ -51,6 +51,18 @@ function toSrt(cues) {
   return cues.filter(c => String(c.text || '').trim()).map((c, i) => `${i + 1}\n${ts(c.start)} --> ${ts(c.end)}\n${String(c.text).replace(/\r/g, '').trim()}\n`).join('\n');
 }
 
+/**
+ * The burned-in version: each cue keeps its place and look with ASS override tags (libass reads them in SRT):
+ * position top / middle / bottom, style 'title' (large, bold) or 'caption' (the default).
+ */
+const POS_TAG = { top: '{\\an8}', middle: '{\\an5}', bottom: '' };
+function toBurnSrt(cues) {
+  return toSrt(cues.map(c => {
+    const tags = `${POS_TAG[c.position] || ''}${c.style === 'title' ? '{\\fs30\\b1}' : ''}`;
+    return { ...c, text: `${tags}${String(c.text || '').replace(/[{}]/g, '')}` };
+  }));
+}
+
 /** Subtitle cues spread evenly over a duration from a script (one sentence per cue). */
 function cuesFromScript(script, durationSeconds) {
   const parts = String(script || '').split(/(?<=[.!?])\s+|\n+/).map(s => s.trim()).filter(Boolean).slice(0, 60);
@@ -107,8 +119,11 @@ async function compose({ output, main, start = null, end = null, replace = null,
   let srt = null; let subtitlesMode = null; let srtInput = null;
   if (cues.length) {
     srt = path.join(path.dirname(output), `.subs-${process.pid}-${Date.now()}.srt`);
-    await fs.promises.writeFile(srt, toSrt(cues.map(c => ({ ...c, start: c.start + introD, end: c.end + introD }))), { mode: 0o640 });
-    if (canBurnSubtitles()) {
+    const shifted = cues.map(c => ({ ...c, start: c.start + introD, end: c.end + introD }));
+    const burn = canBurnSubtitles();
+    // Burned: with each cue's position and style; a subtitle track: plain text (players place it themselves).
+    await fs.promises.writeFile(srt, burn ? toBurnSrt(shifted) : toSrt(shifted), { mode: 0o640 });
+    if (burn) {
       const esc = srt.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
       f.push(`[vc]subtitles=filename='${esc}':force_style='FontSize=18,Outline=2,MarginV=40'[v]`);
       subtitlesMode = 'burned';
@@ -140,4 +155,4 @@ async function edit({ input, output, start = null, end = null, cues = [], audio 
   return compose({ output, main: main || { path: input, duration: end ?? 3600, hasAudio: false }, start, end, cues, voice: audio ? { path: audio, mode: mixAudio ? 'mix' : 'replace' } : null });
 }
 
-module.exports = { available, compose, edit, toSrt, cuesFromScript, binary, canBurnSubtitles };
+module.exports = { available, compose, edit, toSrt, toBurnSrt, cuesFromScript, binary, canBurnSubtitles };

@@ -99,3 +99,12 @@ test('Meta webhook signature verification uses the app secret over the raw body'
   assert.equal(meta.verifyWebhookSignature(raw, 'sha256=00'), false);
   assert.equal(meta.verifyWebhookSignature(raw, undefined), false);
 });
+
+test('video editor: burned-in text keeps its position and style; the subtitle file stays plain', () => {
+  const v = require('../lib/videoTools');
+  const burn = v.toBurnSrt([{ start: 0, end: 1.5, text: 'Big {sale}', position: 'top', style: 'title' }, { start: 2, end: 3, text: 'Shop now' }]);
+  assert.match(burn, /\{\\an8\}\{\\fs30\\b1\}Big sale/);
+  assert.match(burn, /\n00:00:02,000 --> 00:00:03,000\nShop now\n/);
+  assert.doesNotMatch(v.toSrt([{ start: 0, end: 1, text: 'Plain', position: 'top' }]), /\\an/);
+});
+

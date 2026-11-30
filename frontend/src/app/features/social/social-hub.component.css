@@ -318,3 +318,7 @@ h3 { font-size: 0.72rem; letter-spacing: .08em; }
 .studio-begin-text b { font-size: 1rem; }
 .studio-begin-text small { color: var(--text-muted); line-height: 1.45; }
 .studio-begin-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+/* Meta setup: the Instagram switch */
+.ig-switch { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); }
+.ig-check { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; font-size: 0.88rem; }
+.ig-switch code { font-size: 0.76rem; }

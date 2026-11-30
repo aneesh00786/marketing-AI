@@ -5,6 +5,7 @@ import { HttpClient, HttpEventType } from '@angular/common/http';
 import { apiRoot } from '../../core/api-base';
 import { SocialApiService } from './social-api.service';
 import { StudioApiService, requestKey } from './studio-api.service';
+import { VideoStudioComponent } from './video-studio.component';
 import { StudioGeneratorComponent } from './studio-generator.component';
 import { localDayFromToday } from '../../core/time';
 
@@ -20,7 +21,7 @@ type Tab = 'poster' | 'video' | 'carousel' | 'post' | 'story';
 @Component({
   selector: 'app-campaign-wizard',
   standalone: true,
-  imports: [CommonModule, FormsModule, StudioGeneratorComponent],
+  imports: [CommonModule, FormsModule, StudioGeneratorComponent, VideoStudioComponent],
   styleUrls: ['./social-shared.css', './studio.css', './campaign-wizard.component.css'],
   templateUrl: './campaign-wizard.component.html'
 })
@@ -340,6 +341,12 @@ export class CampaignWizardComponent implements OnInit, OnDestroy {
     this.social.regenerateContent(item.id, ['caption', 'hashtags'], '').subscribe({ next: () => { this.busy = ''; this.toast.emit('Text rewritten (a new version).'); this.loadOverview(); }, error: e => { this.busy = ''; this.error = this.err(e); } });
   }
   cover(item: any): any { return item.media?.[0] || null; }
+
+  /** Video Studio over the campaign, for one planned video or reel post. */
+  videoFor: any = null;
+  isVideo(item: any): boolean { return ['video', 'reel'].includes(item?.format) || this.cover(item)?.type === 'video'; }
+  openVideoStudio(item: any): void { this.videoFor = item; }
+  onVideoAttached(): void { this.videoFor = null; this.loadOverview(); }
 
   // ------------------------------------------------------------ step 6: schedule & publish
   get publishable(): any[] { return (this.ov?.items || []).filter((i: any) => ['approved', 'scheduled', 'publishing', 'published', 'failed'].includes(i.status)); }

@@ -150,8 +150,9 @@
         </div>
         <fieldset class="st-platforms wide"><legend>Platforms</legend>
           <button type="button" *ngFor="let p of platforms" class="cw-plat" [class.on]="form.platforms.includes(p.key)" [disabled]="!connected.includes(p.key)" (click)="togglePlatform(p.key)" [attr.aria-pressed]="form.platforms.includes(p.key)"
-            [title]="connected.includes(p.key) ? '' : 'Connect a ' + p.label + ' account first (Connected Accounts)'">{{ p.icon }} {{ p.label }}<small *ngIf="!connected.includes(p.key)">not connected</small></button>
+            [title]="connected.includes(p.key) ? '' : (p.key === 'instagram' ? 'Connect an Instagram Business account first: Connected Accounts → Meta → Set up → Also connect Instagram, then Connect' : 'Connect a ' + p.label + ' account first (Connected Accounts)')">{{ p.icon }} {{ p.label }}<small *ngIf="!connected.includes(p.key)">not connected</small></button>
         </fieldset>
+        <p class="st-muted wide" *ngIf="connected.length && !connected.includes('instagram')">📸 To post to Instagram: in Connected Accounts, open Meta → Set up, turn on <b>Also connect Instagram</b>, then click Connect and allow Instagram. Your Instagram Business or Creator account must be linked to your Facebook Page.</p>
         <p class="st-muted wide" *ngIf="!connected.length">No social accounts are connected yet: connect them in Connected Accounts to publish. You can still plan and create content.</p>
       </div>
       <div class="st-actions">
@@ -402,6 +403,7 @@
             <button type="button" class="btn btn-primary btn-sm" *ngIf="['draft', 'review', 'rejected'].includes(it.status)" [disabled]="busy === 'approve-' + it.id" (click)="approve(it)">✓ Approve</button>
             <button type="button" class="btn btn-secondary btn-sm" *ngIf="it.status === 'approved'" (click)="go('schedule')">🗓 Schedule</button>
             <button type="button" class="st-link" (click)="openContent.emit(it.id)">Edit</button>
+            <button type="button" class="btn btn-secondary btn-sm" *ngIf="isVideo(it) && !['published', 'publishing'].includes(it.status)" (click)="openVideoStudio(it)">🎬 Video Studio</button>
             <button type="button" class="st-link" (click)="regenerate(it)">↻ Media</button>
             <button type="button" class="st-link" [disabled]="busy === 'rewrite-' + it.id" (click)="rewrite(it)">↻ Text</button>
             <button type="button" class="st-link" (click)="duplicate(it)">Duplicate</button>
@@ -512,4 +514,12 @@
       </ng-container>
     </section>
   </ng-container>
+
+  <!-- Video Studio for one planned video / reel post -->
+  <div class="cw-vs-backdrop" *ngIf="videoFor" (click)="videoFor = null">
+    <div class="cw-vs" role="dialog" aria-modal="true" aria-label="Video Studio" (click)="$event.stopPropagation()">
+      <app-video-studio [embedded]="true" [campaignId]="campaignId" [contentItemId]="videoFor.id" [title]="videoFor.title || ''" [prompt]="videoFor.mediaPrompt || videoFor.caption || ''"
+        [assetId]="cover(videoFor)?.type === 'video' ? cover(videoFor).id : null" (closed)="videoFor = null" (attached)="onVideoAttached()" (toast)="toast.emit($event)"></app-video-studio>
+    </div>
+  </div>
 </div>

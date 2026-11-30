@@ -38,7 +38,18 @@ function platformApp(providerKey) {
 async function workspaceApp(workspaceId, providerKey) {
   const row = await get('SELECT * FROM provider_apps WHERE workspace_id = ? AND provider_key = ?', [workspaceId, providerKey]);
   if (!row) return null;
-  return { clientId: row.client_id, clientSecret: secretBox.decrypt(row.client_secret_ciphertext), source: 'workspace', row };
+  return { clientId: row.client_id, clientSecret: secretBox.decrypt(row.client_secret_ciphertext), source: 'workspace', row, settings: parseSettings(row.settings_json) };
+}
+
+function parseSettings(s) { try { return s ? JSON.parse(s) : {}; } catch { return {}; } }
+
+/**
+ * Whether the Meta login asks for Instagram: a workspace's own Meta app has its Instagram switch (Social Settings →
+ * Set up); the shared platform app follows META_INSTAGRAM_ENABLED.
+ */
+function instagramOn(app) {
+  if (!app) return false;
+  return app.source === 'workspace' ? app.settings?.instagram === true : require('./capabilities').metaInstagramEnabled();
 }
 
 /** @returns {Promise<{clientId:string, clientSecret:string, source:'workspace'|'platform'} | null>} */
@@ -72,10 +83,12 @@ async function verifyCredentials(providerKey, clientId, clientSecret) {
 
 /** Public setup status for one provider in a workspace. Never includes the secret. */
 async function getStatus(workspaceId, providerKey) {
-  const ws = await get('SELECT client_id, verified_at, verification_note, updated_at FROM provider_apps WHERE workspace_id = ? AND provider_key = ?', [workspaceId, providerKey]);
+  const ws = await get('SELECT client_id, settings_json, verified_at, verification_note, updated_at FROM provider_apps WHERE workspace_id = ? AND provider_key = ?', [workspaceId, providerKey]);
   const platform = platformApp(providerKey);
   return {
     source: ws ? 'workspace' : (platform ? 'platform' : null),
+    // Meta: whether Instagram is requested at login with the app this workspace uses.
+    instagram: providerKey === 'meta' ? instagramOn(ws ? { source: 'workspace', settings: parseSettings(ws.settings_json) } : platform) : undefined,
     workspaceApp: ws ? {
       clientId: ws.client_id,
       verifiedAt: ws.verified_at,
@@ -87,7 +100,7 @@ async function getStatus(workspaceId, providerKey) {
   };
 }
 
-async function saveApp(ctx, providerKey, { clientId, clientSecret }) {
+async function saveApp(ctx, providerKey, { clientId, clientSecret, instagram }) {
   if (!PROVIDERS[providerKey]) throw httpError(404, 'Unknown provider.', 'NOT_FOUND');
   if (!secretBox.isConfigured()) throw httpError(409, 'Credential encryption is not configured on the server (SOCIAL_TOKEN_ENCRYPTION_KEY).', 'SETUP_REQUIRED');
   const id = String(clientId || '').trim();
@@ -100,14 +113,17 @@ async function saveApp(ctx, providerKey, { clientId, clientSecret }) {
   if (id.length > 255 || secret.length > 500) throw httpError(400, 'Credential value is too long.');
 
   const check = await verifyCredentials(providerKey, id, secret);
+  // Meta: the Instagram switch (kept as it was when not given).
+  const prevSettings = existing ? parseSettings((await get('SELECT settings_json FROM provider_apps WHERE id = ?', [existing.id]))?.settings_json) : {};
+  const settings = providerKey === 'meta' ? { ...prevSettings, instagram: instagram === undefined ? prevSettings.instagram === true : instagram === true } : prevSettings;
   await run(
-    `INSERT INTO provider_apps (workspace_id, provider_key, client_id, client_secret_ciphertext, verified_at, verification_note, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
-     ON DUPLICATE KEY UPDATE client_id = VALUES(client_id), client_secret_ciphertext = VALUES(client_secret_ciphertext),
+    `INSERT INTO provider_apps (workspace_id, provider_key, client_id, client_secret_ciphertext, settings_json, verified_at, verification_note, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())
+     ON DUPLICATE KEY UPDATE client_id = VALUES(client_id), client_secret_ciphertext = VALUES(client_secret_ciphertext), settings_json = VALUES(settings_json),
        verified_at = VALUES(verified_at), verification_note = VALUES(verification_note), updated_at = UTC_TIMESTAMP()`,
-    [ctx.auth.workspaceId, providerKey, id, secretBox.encrypt(secret), check.verified ? new Date() : null, check.note, ctx.auth.userId]
+    [ctx.auth.workspaceId, providerKey, id, secretBox.encrypt(secret), JSON.stringify(settings), check.verified ? new Date() : null, check.note, ctx.auth.userId]
   );
-  await audit(ctx, 'social.provider_app.saved', { resourceType: 'provider', resourceId: providerKey, metadata: { clientId: id, verified: check.verified } });
+  await audit(ctx, 'social.provider_app.saved', { resourceType: 'provider', resourceId: providerKey, metadata: { clientId: id, verified: check.verified, ...(providerKey === 'meta' ? { instagram: settings.instagram } : {}) } });
   return { ...(await getStatus(ctx.auth.workspaceId, providerKey)), verification: check };
 }
 
@@ -121,4 +137,4 @@ async function removeApp(ctx, providerKey) {
   return { removed: res.changes > 0, accountsUsingIt: Number(affected?.c || 0) };
 }
 
-module.exports = { resolveApp, platformApp, allMetaSecrets, getStatus, saveApp, removeApp, verifyCredentials, LABELS };
+module.exports = { resolveApp, instagramOn, platformApp, allMetaSecrets, getStatus, saveApp, removeApp, verifyCredentials, LABELS };

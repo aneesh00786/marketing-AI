@@ -39,7 +39,9 @@ async function setupStatus(workspaceId, providerKey) {
     platformAppAvailable: app.platformAppAvailable,
     labels: app.labels,
     redirectUri: redirectUri(providerKey),
-    scopes: p?.scopes || [],
+    // Meta: Instagram scopes are listed (and requested) only when Instagram is on for the app in use.
+    scopes: providerKey === 'meta' ? require('./capabilities').metaScopes(app.instagram === true) : (p?.scopes || []),
+    instagram: app.instagram,
     docs: p?.docs || null
   };
 }
@@ -79,7 +81,7 @@ async function startAuthorization(ctx, providerKey) {
     authorizeUrl: adapter.buildAuthorizeUrl({
       state,
       redirectUri: redirectUri(providerKey),
-      scopes: PROVIDERS[providerKey].scopes,
+      scopes: providerKey === 'meta' ? require('./capabilities').metaScopes(providerAppService.instagramOn(app)) : PROVIDERS[providerKey].scopes,
       codeChallenge,
       app
     })

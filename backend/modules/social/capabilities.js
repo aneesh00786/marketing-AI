@@ -128,8 +128,9 @@ function metaInstagramEnabled() {
   return ['1', 'true', 'yes'].includes(String(process.env.META_INSTAGRAM_ENABLED || '').toLowerCase());
 }
 
-function metaScopes() {
-  return metaInstagramEnabled() ? [...META_FACEBOOK_SCOPES, ...META_INSTAGRAM_SCOPES] : [...META_FACEBOOK_SCOPES];
+/** Meta login scopes; Instagram ones only when Instagram is on for the app in use (see providerAppService.instagramOn). */
+function metaScopes(instagram = metaInstagramEnabled()) {
+  return instagram ? [...META_FACEBOOK_SCOPES, ...META_INSTAGRAM_SCOPES] : [...META_FACEBOOK_SCOPES];
 }
 
 const PROVIDERS = {
@@ -138,8 +139,9 @@ const PROVIDERS = {
     accountTypes: ['facebook_page', 'instagram_business'],
     env: ['META_APP_ID', 'META_APP_SECRET'],
     // Facebook and Instagram permissions are kept apart: the Facebook connection asks only for
-    // what Page publishing needs. Instagram permissions are added only when META_INSTAGRAM_ENABLED=1
-    // (after they are approved on the Meta app); otherwise Meta rejects the whole login as "Invalid Scopes".
+    // what Page publishing needs. Instagram permissions are added only when Instagram is turned on for the
+    // app (a workspace's own Meta app: its Instagram switch; the platform app: META_INSTAGRAM_ENABLED=1),
+    // after they are added to that Meta app; otherwise Meta rejects the whole login as "Invalid Scopes".
     get scopes() { return metaScopes(); },
     docs: 'https://developers.facebook.com/docs/pages-api and https://developers.facebook.com/docs/instagram-platform'
   },
@@ -244,6 +246,8 @@ module.exports = {
   META_FACEBOOK_SCOPES,
   META_INSTAGRAM_SCOPES,
   metaInstagramEnabled,
+  metaScopes,
+  META_INSTAGRAM_SCOPES,
   MANUAL_PLATFORMS,
   isProviderConfigured,
   parseScopes,

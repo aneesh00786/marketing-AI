@@ -792,7 +792,9 @@ const editInput = z.object({
   assetId: z.number().int().positive(),
   start: z.number().min(0).max(3600).nullable().optional(),
   end: z.number().min(0.5).max(3600).nullable().optional(),
-  subtitles: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200) })).max(200).optional().default([]),
+  // Each cue: when, what, and (burned in) where and how: a caption at the bottom by default, or a title.
+  subtitles: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(200),
+    position: z.enum(['top', 'middle', 'bottom']).optional().default('bottom'), style: z.enum(['caption', 'title']).optional().default('caption') })).max(200).optional().default([]),
   voiceOver: z.string().trim().max(2000).optional().default(''),
   voiceMode: z.enum(['mix', 'replace']).optional().default('mix'),
   introAssetId: z.number().int().positive().nullable().optional(),

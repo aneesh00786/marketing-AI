@@ -131,7 +131,9 @@ router.get('/providers', wrap(async (req, res) => {
 // Per-workspace provider app credentials. The secret is write-only: it is never returned.
 router.put('/provider-apps/:provider', requireCapability('integrations.manage'), body(z.object({
   clientId: z.string().min(1).max(255),
-  clientSecret: z.string().max(500).optional().default('')
+  clientSecret: z.string().max(500).optional().default(''),
+  // Meta only: also connect Instagram (the Instagram permissions must be added to that Meta app).
+  instagram: z.boolean().optional()
 })), wrap(async (req, res) => {
   if (!PROVIDERS[req.params.provider]) return res.status(404).json({ success: false, error: 'Unknown provider' });
   const status = await providerAppService.saveApp(req, req.params.provider, req.valid);

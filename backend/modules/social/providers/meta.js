@@ -8,7 +8,6 @@
 const crypto = require('crypto');
 const { ProviderError, providerRequest } = require('./http');
 const { openBlob } = require('./media');
-const { metaInstagramEnabled } = require('../capabilities');
 
 const GRAPH_VERSION = () => process.env.META_GRAPH_VERSION || 'v23.0';
 const GRAPH = () => `https://graph.facebook.com/${GRAPH_VERSION()}`;
@@ -137,8 +136,9 @@ const meta = {
     const me = await graph(`/me?${qs({ fields: 'id,name', access_token: userToken })}`);
     const perms = await graph(`/me/permissions?${qs({ access_token: userToken })}`);
     const scopes = (perms.data || []).filter(p => p.status === 'granted').map(p => p.permission);
-    // The Instagram field is requested only when Instagram permissions are enabled for the app.
-    const instagram = metaInstagramEnabled();
+    // Instagram accounts are read only when the person granted Instagram access in this login (the app asked for
+    // it because Instagram is on for it); otherwise the field is not requested at all.
+    const instagram = scopes.includes('instagram_basic');
     const pageFields = 'id,name,access_token,link,picture{url}' + (instagram ? ',instagram_business_account{id,username,name,profile_picture_url}' : '');
     const pages = await graph(`/me/accounts?${qs({
       fields: pageFields,

@@ -1,4 +1,5 @@
 import { Component, EventEmitter, Input, OnDestroy, OnInit, Output } from '@angular/core';
+import { VideoStudioComponent } from './video-studio.component';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { SocialApiService } from './social-api.service';
@@ -11,7 +12,7 @@ import { apiRoot } from '../../core/api-base';
 import { CrmPhoneInputComponent, phoneProblem } from '../crm/crm-phone-input.component';
 import { localDayFromToday } from '../../core/time';
 
-type Section = 'overview' | 'generator' | 'brand' | 'accounts' | 'campaigns' | 'calendar' | 'library' | 'media' | 'queue' | 'analytics' | 'inbox' | 'strategist' | 'settings';
+type Section = 'overview' | 'video' | 'generator' | 'brand' | 'accounts' | 'campaigns' | 'calendar' | 'library' | 'media' | 'queue' | 'analytics' | 'inbox' | 'strategist' | 'settings';
 
 const PLATFORMS = [
   { key: 'facebook', label: 'Facebook', icon: '📘' },
@@ -29,7 +30,7 @@ const METRIC_LABELS: Record<string, string> = {
 @Component({
   selector: 'app-social-hub',
   standalone: true,
-  imports: [CommonModule, FormsModule, CrmPhoneInputComponent, MediaLibraryComponent, PostComposerComponent, CampaignWizardComponent, BrandKitComponent, StudioUsageComponent],
+  imports: [CommonModule, FormsModule, VideoStudioComponent, CrmPhoneInputComponent, MediaLibraryComponent, PostComposerComponent, CampaignWizardComponent, BrandKitComponent, StudioUsageComponent],
   templateUrl: './social-hub.component.html',
   styleUrls: ['./social-shared.css', './social-hub.component.css']
 })
@@ -44,6 +45,7 @@ export class SocialHubComponent implements OnInit, OnDestroy {
   readonly sections: { key: Section; label: string; icon: string; more?: boolean }[] = [
     { key: 'overview', label: 'Overview', icon: '🧭' },
     { key: 'campaigns', label: 'Campaigns', icon: '🎯' },
+    { key: 'video', label: 'Video Studio', icon: '🎬' },
     { key: 'calendar', label: 'Content Calendar', icon: '🗓️' },
     { key: 'media', label: 'Content Library', icon: '🗂️' },
     { key: 'queue', label: 'Published Posts', icon: '🚀' },
@@ -90,7 +92,7 @@ export class SocialHubComponent implements OnInit, OnDestroy {
 
   // Provider app setup (per workspace)
   setupProvider: string | null = null;
-  setupForm = { clientId: '', clientSecret: '' };
+  setupForm = { clientId: '', clientSecret: '', instagram: false };
   readonly setupGuides: Record<string, { console: string; consoleUrl: string; steps: string[] }> = {
     meta: {
       console: 'Meta for Developers',
@@ -417,7 +419,7 @@ export class SocialHubComponent implements OnInit, OnDestroy {
 
   openSetup(p: any): void {
     this.setupProvider = p.providerKey;
-    this.setupForm = { clientId: p.workspaceApp?.clientId || '', clientSecret: '' };
+    this.setupForm = { clientId: p.workspaceApp?.clientId || '', clientSecret: '', instagram: p.instagram === true };
   }
 
   copy(text: string): void {
@@ -428,12 +430,16 @@ export class SocialHubComponent implements OnInit, OnDestroy {
     if (!this.setupForm.clientId.trim()) { this.notify(`Enter the ${p.labels.id}.`); return; }
     if (!this.setupForm.clientSecret.trim() && !p.workspaceApp) { this.notify(`Enter the ${p.labels.secret}.`); return; }
     this.busy = true;
-    this.api.saveProviderApp(p.providerKey, { clientId: this.setupForm.clientId.trim(), clientSecret: this.setupForm.clientSecret.trim() }).subscribe({
+    const instagram = p.providerKey === 'meta' ? { instagram: this.setupForm.instagram } : {};
+    const turnedOnInstagram = p.providerKey === 'meta' && this.setupForm.instagram && !p.instagram;
+    this.api.saveProviderApp(p.providerKey, { clientId: this.setupForm.clientId.trim(), clientSecret: this.setupForm.clientSecret.trim(), ...instagram }).subscribe({
       next: r => {
         this.busy = false;
         this.setupForm.clientSecret = '';
         this.setupProvider = null;
-        this.notify(`✓ ${p.label} app saved. ${r.status.verification?.note || ''} You can now click Connect.`);
+        this.notify(turnedOnInstagram
+          ? `✓ Instagram turned on. Click Connect (or Reconnect) on Meta and allow Instagram: your Instagram Business accounts linked to your Facebook Pages are added.`
+          : `✓ ${p.label} app saved. ${r.status.verification?.note || ''} You can now click Connect.`);
         this.loadAccounts();
       },
       error: e => this.fail(e)

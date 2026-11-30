@@ -218,6 +218,14 @@
             <input class="hud-input" type="password" [(ngModel)]="setupForm.clientSecret" autocomplete="new-password" [placeholder]="p.workspaceApp ? 'Leave blank to keep the saved secret' : ''" />
           </label>
           <div class="small muted">The secret is encrypted on the server and is never shown again. Only workspace owners and admins can change it.</div>
+          <div class="ig-switch" *ngIf="p.providerKey === 'meta'">
+            <label class="ig-check"><input type="checkbox" [(ngModel)]="setupForm.instagram" /> <b>Also connect Instagram</b></label>
+            <div class="small muted">
+              Needs, on your Meta app: the Instagram permissions <code>instagram_basic</code>, <code>instagram_content_publish</code>, <code>instagram_manage_comments</code> and <code>instagram_manage_insights</code>
+              (Use cases → Manage messaging &amp; content on Instagram). While the app is in Development mode they work for people with a role on the app; for everyone else Meta must approve them (App Review).
+              Your Instagram account must be a Business or Creator account linked to one of your Facebook Pages. Turn this on only after adding them, or Meta refuses the login.
+            </div>
+          </div>
           <div class="button-row">
             <button class="btn btn-primary btn-sm" [disabled]="busy" (click)="saveProviderApp(p)">{{ busy ? 'Checking…' : 'Save & verify' }}</button>
           </div>
@@ -385,6 +393,11 @@
         </tbody>
       </table>
     </div>
+  </div>
+
+  <!-- ===================== VIDEO STUDIO ===================== -->
+  <div *ngIf="section === 'video'" class="section">
+    <app-video-studio (toast)="notify($event)"></app-video-studio>
   </div>
 
   <!-- ===================== MEDIA LIBRARY ===================== -->

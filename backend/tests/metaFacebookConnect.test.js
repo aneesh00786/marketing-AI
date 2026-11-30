@@ -98,6 +98,35 @@ test('Instagram permissions are added back only when META_INSTAGRAM_ENABLED=1', 
   } finally { delete process.env.META_INSTAGRAM_ENABLED; }
 });
 
+test('a workspace\'s own Meta app turns Instagram on with its switch (default off; kept when re-saved; never the server setting)', async () => {
+  const ws = await h.createWorkspace({ name: 'Own Meta app' });
+  const verify = { match: u => u.startsWith(GRAPH) && u.includes('grant_type=client_credentials'), respond: () => h.json(200, { access_token: 'app-token' }) };
+  const scopesOf = async () => new URL((await h.api('POST', '/api/v1/social/oauth/meta/start', { token: ws.token })).data.authorizeUrl).searchParams.get('scope').split(',');
+  const status = async () => (await h.api('GET', '/api/v1/social/providers', { token: ws.token })).data.providers.find(p => p.providerKey === 'meta');
+  let mock = h.mockFetch([verify]);
+  try {
+    assert.equal((await h.api('PUT', '/api/v1/social/provider-apps/meta', { token: ws.token, body: { clientId: '123456789', clientSecret: 'own-secret' } })).status, 200);
+  } finally { mock.restore(); }
+  process.env.META_INSTAGRAM_ENABLED = '1';
+  try {
+    assert.deepEqual(await scopesOf(), FACEBOOK_SCOPES, 'the server setting is only for the platform app');
+  } finally { delete process.env.META_INSTAGRAM_ENABLED; }
+  assert.equal((await status()).instagram, false);
+
+  mock = h.mockFetch([verify]);
+  try {
+    const r = await h.api('PUT', '/api/v1/social/provider-apps/meta', { token: ws.token, body: { clientId: '123456789', instagram: true } });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.provider.instagram, true);
+    assert.deepEqual(r.data.provider.scopes, [...FACEBOOK_SCOPES, ...INSTAGRAM_SCOPES], 'the setup panel lists what to add on the Meta app');
+    assert.equal((await h.api('PUT', '/api/v1/social/provider-apps/meta', { token: ws.token, body: { clientId: '123456789' } })).status, 200);
+  } finally { mock.restore(); }
+  assert.deepEqual(await scopesOf(), [...FACEBOOK_SCOPES, ...INSTAGRAM_SCOPES]);
+  assert.equal((await status()).instagram, true, 'kept when saved again without the switch');
+  const member = await h.addMember(ws.workspaceId, 'Member');
+  assert.equal((await h.api('PUT', '/api/v1/social/provider-apps/meta', { token: member.token, body: { clientId: '123456789', instagram: false } })).status, 403);
+});
+
 test('the callback retrieves the Pages but connects nothing until the user selects one', async () => {
   const { loc, seen, selection } = await loginAndGetSelection();
   assert.match(loc, /^http:\/\/localhost:4200\/\?/);
