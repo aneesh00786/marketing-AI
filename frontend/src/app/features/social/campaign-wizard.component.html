@@ -149,11 +149,12 @@
           </div>
         </div>
         <fieldset class="st-platforms wide"><legend>Platforms</legend>
-          <button type="button" *ngFor="let p of platforms" class="cw-plat" [class.on]="form.platforms.includes(p.key)" [disabled]="!connected.includes(p.key)" (click)="togglePlatform(p.key)" [attr.aria-pressed]="form.platforms.includes(p.key)"
-            [title]="connected.includes(p.key) ? '' : (p.key === 'instagram' ? 'Connect an Instagram Business account first: Connected Accounts → Meta → Set up → Also connect Instagram, then Connect' : 'Connect a ' + p.label + ' account first (Connected Accounts)')">{{ p.icon }} {{ p.label }}<small *ngIf="!connected.includes(p.key)">not connected</small></button>
+          <button type="button" *ngFor="let p of platforms" class="cw-plat" [class.on]="form.platforms.includes(p.key)" [class.unconnected]="!connected.includes(p.key)" (click)="togglePlatform(p.key)" [attr.aria-pressed]="form.platforms.includes(p.key)"
+            [title]="connected.includes(p.key) ? '' : (p.key === 'instagram' ? 'You can plan for Instagram now. To publish, connect an Instagram Business account: Connected Accounts → Meta → Set up → Also connect Instagram, then Connect' : 'You can plan for ' + p.label + ' now. To publish, connect an account in Connected Accounts')">{{ p.icon }} {{ p.label }}<small *ngIf="!connected.includes(p.key)">not connected</small></button>
         </fieldset>
         <p class="st-muted wide" *ngIf="connected.length && !connected.includes('instagram')">📸 To post to Instagram: in Connected Accounts, open Meta → Set up, turn on <b>Also connect Instagram</b>, then click Connect and allow Instagram. Your Instagram Business or Creator account must be linked to your Facebook Page.</p>
-        <p class="st-muted wide" *ngIf="!connected.length">No social accounts are connected yet: connect them in Connected Accounts to publish. You can still plan and create content.</p>
+        <p class="st-muted wide" *ngIf="!form.platforms.length">Choose the platforms this campaign is for.</p>
+        <p class="st-muted wide" *ngIf="unconnectedPicked.length">Planned for {{ unconnectedPicked.join(', ') }} without a connected account: you can plan and create the content now, and connect the account in Connected Accounts before publishing.</p>
       </div>
       <div class="st-actions">
         <button type="submit" class="btn btn-primary" [disabled]="busy === 'details'">{{ busy === 'details' ? 'Saving…' : 'Save & continue →' }}</button>

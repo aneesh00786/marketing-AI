@@ -246,3 +246,6 @@
 .cw-vs-backdrop { position: fixed; inset: 0; z-index: 70; background: var(--scrim, rgba(5,7,12,.6)); display: flex; align-items: stretch; justify-content: center; padding: 2vh 2vw; }
 .cw-vs { width: min(1280px, 100%); overflow: auto; border-radius: 16px; background: var(--bg, var(--surface)); border: 1px solid var(--border-strong); padding: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 @media (max-width: 640px) { .cw-vs-backdrop { padding: 0; } .cw-vs { border-radius: 0; padding: 12px; } }
+
+/* A platform planned for without a connected account yet */
+.cw-plat.unconnected:not(.on) { opacity: .75; border-style: dashed; }

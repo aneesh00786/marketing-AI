@@ -64,10 +64,16 @@ describe('CampaignWizardComponent (product campaigns)', () => {
     expect(comp.step).toBe('details');
     expect(el().textContent).toContain('Selected product');
     expect([comp.form.productId, comp.form.name, comp.form.targetAudience, comp.form.landingUrl, comp.form.platforms]).toEqual([5, 'ShelfSync campaign', 'Store managers', 'https://shelfsync.io', ['instagram']]);
-    // Only connected platforms can be chosen.
+    // Any platform can be planned for (publishing later needs its account); unconnected ones are marked.
     const plats = Array.from(el().querySelectorAll('.cw-plat')) as HTMLButtonElement[];
-    expect(plats.find(b => b.textContent!.includes('LinkedIn'))!.disabled).toBeTrue();
-    expect(plats.find(b => b.textContent!.includes('Instagram'))!.disabled).toBeFalse();
+    const linkedin = plats.find(b => b.textContent!.includes('LinkedIn'))!;
+    expect(linkedin.disabled).toBeFalse();
+    expect(linkedin.textContent).toContain('not connected');
+    linkedin.click();
+    fixture.detectChanges();
+    expect(comp.form.platforms).toEqual(['instagram', 'linkedin']);
+    expect(comp.detailsValid()).toBeTrue();
+    expect(el().textContent).toContain('Planned for LinkedIn without a connected account');
   });
 
   it('campaign details are saved as a draft (product, platforms, the campaign\'s product images) and the strategy step opens', () => {

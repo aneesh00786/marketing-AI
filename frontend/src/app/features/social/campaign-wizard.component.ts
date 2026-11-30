@@ -213,14 +213,16 @@ export class CampaignWizardComponent implements OnInit, OnDestroy {
   }
 
   // ------------------------------------------------------------ step 2: details (saved as Draft)
+  /** Chosen platforms that have no connected account yet (labels). */
+  get unconnectedPicked(): string[] { return this.form.platforms.filter((k: string) => !this.connected.includes(k)).map((k: string) => this.platforms.find(p => p.key === k)?.label || k); }
+  /** Any platform can be planned for; publishing to it needs a connected account later. */
   togglePlatform(k: string): void {
-    if (!this.connected.includes(k)) return;
     const i = this.form.platforms.indexOf(k);
     if (i >= 0) this.form.platforms.splice(i, 1); else this.form.platforms.push(k);
   }
   detailsValid(): boolean { return !!this.form.name.trim() && !!this.form.productId && this.form.platforms.length > 0 && (!this.form.endDate || this.form.endDate >= this.form.startDate); }
   saveDetails(next: boolean): void {
-    if (!this.detailsValid()) { this.error = 'Add a name, choose a product and at least one connected platform (the end date must be after the start).'; return; }
+    if (!this.detailsValid()) { this.error = 'Add a name, choose a product and at least one platform (the end date must be after the start).'; return; }
     this.busy = 'details'; this.error = '';
     const { duration, ...fields } = this.form;
     const body: any = { ...fields, landingUrl: this.form.landingUrl || null, wizardStep: next ? 'strategy' : 'details', ...(this.confirmChange ? { confirmProductChange: true } : {}) };
