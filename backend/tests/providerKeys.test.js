@@ -42,7 +42,7 @@ test('a key is checked with the provider before it is saved; a refused key is no
   const audit = await db().get("SELECT metadata_json FROM audit_logs WHERE action = 'workspace.ai_provider_saved' AND workspace_id = ? ORDER BY id DESC LIMIT 1", [W.workspaceId]);
   assert.doesNotMatch(audit.metadata_json, /sk-good/, 'the key is never in the audit log');
   const list = (await api(W, 'GET', '/ai-providers')).data;
-  assert.equal(list.providers.length, 9);
+  assert.equal(list.providers.length, 8);
   assert.doesNotMatch(JSON.stringify(list), /sk-good-key/);
   assert.equal((await api(OTHER, 'GET', '/ai-providers')).data.providers.find(x => x.provider === 'openai').connected, false, 'per workspace');
 });
@@ -94,6 +94,6 @@ test('usage: this month by service and provider, and 30 days; the Platform Admin
   assert.ok(row.providers.some(p => p.provider === 'openai'));
   assert.doesNotMatch(JSON.stringify(o), /sk-good-key|xi-test-key/);
   const d = (await h.api('GET', `/api/v1/platform/workspaces/${W.workspaceId}/usage`, { token: PLATFORM.token })).data;
-  assert.equal(d.providers.length, 9);
+  assert.equal(d.providers.length, 8);
   assert.equal(d.services.find(s => s.service === 'calls').used, 7);
 });

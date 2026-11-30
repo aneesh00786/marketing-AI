@@ -110,31 +110,8 @@ const falFlux = {
 
 // ------------------------------------------------------------------ video (asynchronous)
 
-const RUNWAY_BASE = 'https://api.dev.runwayml.com';
-const runway = {
-  key: 'runway', kind: 'video', label: 'Runway',
-  model: () => process.env.RUNWAY_VIDEO_MODEL || 'gen4_turbo',
-  configured: () => !!keyFor('runway'),
-  // Runway's gen4 models animate a starting image: text-to-video runs as poster image -> video.
-  capabilities: { textToVideo: false, imageToVideo: true, durations: [5, 10], aspects: ['16:9', '9:16', '1:1', '4:3', '3:4'], audio: false },
-  headers() { return { Authorization: `Bearer ${keyFor('runway')}`, 'X-Runway-Version': '2024-11-06', 'Content-Type': 'application/json' }; },
-  async start({ prompt, imageDataUri, aspect = '16:9', durationSeconds = 5 }) {
-    if (!imageDataUri) throw providerError('Runway needs a starting image for the video.', { code: 'CAPABILITY', status: 400 });
-    const ratio = { '16:9': '1280:720', '9:16': '720:1280', '1:1': '960:960', '4:3': '1104:832', '3:4': '832:1104' }[aspect] || '1280:720';
-    const d = await call(`${RUNWAY_BASE}/v1/image_to_video`, {
-      headers: this.headers(), label: this.label,
-      body: JSON.stringify({ model: this.model(), promptImage: imageDataUri, promptText: String(prompt || '').slice(0, 1000), ratio, duration: durationSeconds >= 10 ? 10 : 5 })
-    });
-    if (!d.id) throw providerError('Runway did not return a job id.', { retryable: true });
-    return { jobId: d.id, model: this.model() };
-  },
-  async poll(jobId) {
-    const d = await call(`${RUNWAY_BASE}/v1/tasks/${encodeURIComponent(jobId)}`, { method: 'GET', headers: this.headers(), label: this.label });
-    if (d.status === 'SUCCEEDED') return { status: 'completed', video: await download((d.output || [])[0], this.label) };
-    if (d.status === 'FAILED' || d.status === 'CANCELLED') return { status: 'failed', error: d.failure || d.failureCode || 'Runway could not create the video.' };
-    return { status: 'processing', progress: typeof d.progress === 'number' ? d.progress : null };
-  }
-};
+// Videos are presenter videos made with HeyGen (lib/heygen.js, Video Studio → Presenter video); there is no
+// separate AI scene-video provider.
 
 // ------------------------------------------------------------------ voice
 
@@ -155,13 +132,13 @@ const elevenlabs = {
 
 // ------------------------------------------------------------------ registry
 
-const PROVIDERS = { image: [openaiImage, falFlux], video: [runway], voice: [elevenlabs] };
+const PROVIDERS = { image: [openaiImage, falFlux], video: [], voice: [elevenlabs] };
 const overrides = {};
 /** Tests: replace the provider of a kind (null restores the real ones). */
 function setProviderForTests(kind, provider) { overrides[kind] = provider; }
 
 // The workspace's image choice names the account (openai / fal); the FLUX provider runs on fal.
-const ACCOUNT_OF = { openai: 'openai', flux: 'fal', runway: 'runway', elevenlabs: 'elevenlabs' };
+const ACCOUNT_OF = { openai: 'openai', flux: 'fal', elevenlabs: 'elevenlabs' };
 /** The provider used for a kind with the workspace's keys, or null when none is connected. */
 function providerFor(kind) {
   if (overrides[kind]) return overrides[kind];
@@ -176,7 +153,7 @@ function capabilities() {
   for (const kind of Object.keys(PROVIDERS)) {
     const p = providerFor(kind);
     out[kind] = p ? { available: true, provider: p.key, label: p.label, model: p.model(), ...p.capabilities }
-      : { available: false, code: 'PROVIDER_KEY_REQUIRED', reason: { image: 'To generate images, add your OpenAI or fal API key in AI & Usage → Providers.', video: 'To generate videos, add your Runway API key in AI & Usage → Providers.', voice: 'For AI voice-over, add your ElevenLabs API key in AI & Usage → Providers.' }[kind] };
+      : { available: false, code: 'PROVIDER_KEY_REQUIRED', reason: { image: 'To generate images, add your OpenAI or fal API key in AI & Usage → Providers.', video: 'Videos are presenter videos made with HeyGen: use Video Studio → Presenter video (or Step 5 → Videos & Reels in a campaign).', voice: 'For AI voice-over, add your ElevenLabs API key in AI & Usage → Providers.' }[kind] };
   }
   // Talking-presenter videos (HeyGen, the workspace's own account).
   out.presenter = keyFor('heygen') ? { available: true, provider: 'heygen', label: 'HeyGen', aspects: ['9:16', '16:9', '1:1'] }

@@ -36,7 +36,7 @@ const err = (e: any): string => e?.error?.error || e?.message || 'Request failed
   template: `
   <div class="cr-page" style="margin-top: 6px">
     <div class="cr-alert error" *ngIf="error" role="alert"><span class="cr-alert-icon">⚠️</span><div>{{ error }} <button type="button" class="cr-btn ghost sm" (click)="load()">Try again</button></div></div>
-    <div class="cr-alert info" role="note"><span class="cr-alert-icon">🔑</span><div>Workspaces connect their own AI accounts (OpenAI, Gemini, Groq, OpenRouter, ElevenLabs, fal, Runway, Google Places) and pay those providers directly. Your server keys are not used for them.</div></div>
+    <div class="cr-alert info" role="note"><span class="cr-alert-icon">🔑</span><div>Workspaces connect their own AI accounts (OpenAI, Gemini, Groq, OpenRouter, ElevenLabs, fal, HeyGen, Google Places) and pay those providers directly. Your server keys are not used for them.</div></div>
 
     <!-- The platform's own accounts -->
     <section class="cr-panel">

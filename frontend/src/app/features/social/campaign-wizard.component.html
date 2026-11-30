@@ -352,7 +352,10 @@
         <div class="cw-gen">
           <p class="st-note warn" *ngIf="!workingItem">Not attached to a post: choose a planned post on the left first, or use “Add to post” on the result.</p>
           <p class="st-note" *ngIf="workingItem">Creating for <b>Day {{ workingItem.planDay }} · {{ workingItem.title }}</b> — the result is attached to this post (as a new version). Uses {{ product?.name }}'s details{{ product?.images?.length ? ' and images' : '' }}.</p>
-          <app-studio-generator [embedded]="true" [campaignId]="campaignId" [contentItemId]="workingItem?.id || null" [attachTargets]="ov?.items || []" [startMode]="tab === 'story' ? 'poster' : $any(tab)" [prefill]="prefill"
+          <!-- Videos and reels: a presenter speaking your script to camera (HeyGen) -->
+          <app-video-studio *ngIf="tab === 'video'" [campaignId]="campaignId" [contentItemId]="workingItem?.id || null" [startWith]="'presenter'"
+            [title]="workingItem?.title || ''" [prompt]="workingItem?.mediaPrompt || ''" (attached)="loadOverview()" (toast)="toast.emit($event); loadOverview()"></app-video-studio>
+          <app-studio-generator *ngIf="tab !== 'video'" [embedded]="true" [campaignId]="campaignId" [contentItemId]="workingItem?.id || null" [attachTargets]="ov?.items || []" [startMode]="tab === 'story' ? 'poster' : $any(tab)" [prefill]="prefill"
             (toast)="toast.emit($event); loadOverview()" (openContent)="openContent.emit($event)"></app-studio-generator>
         </div>
       </div>

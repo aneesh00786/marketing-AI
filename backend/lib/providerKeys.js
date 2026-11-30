@@ -43,10 +43,6 @@ const PROVIDERS = {
     name: 'fal', groups: ['image'], usedFor: 'AI images (FLUX)',
     keysUrl: 'https://fal.ai/dashboard/keys', billingUrl: 'https://fal.ai/dashboard/billing', settings: {}
   },
-  runway: {
-    name: 'Runway', groups: ['video'], usedFor: 'AI video',
-    keysUrl: 'https://dev.runwayml.com/', billingUrl: 'https://dev.runwayml.com/', settings: {}
-  },
   heygen: {
     name: 'HeyGen', groups: ['avatar'], usedFor: 'AI presenter videos (talking presenters)',
     keysUrl: 'https://app.heygen.com/settings?nav=API', billingUrl: 'https://app.heygen.com/settings?nav=Subscriptions%20%26%20API', settings: {}
@@ -151,7 +147,6 @@ async function verify(provider, apiKey, settings = {}) {
     if (provider === 'gemini') { const r = await probe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': apiKey }); return r.ok ? ok() : bad(r); }
     if (provider === 'openrouter') { const r = await probe('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${apiKey}` }); return r.ok ? ok() : bad(r); }
     if (provider === 'heygen') { const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey }); return r.ok ? ok() : bad(r); }
-    if (provider === 'runway') { const r = await probe('https://api.dev.runwayml.com/v1/organization', { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': '2024-11-06' }); return r.ok ? ok() : bad(r); }
     if (provider === 'elevenlabs') {
       const r = await probe('https://api.elevenlabs.io/v1/user/subscription', { 'xi-api-key': apiKey });
       // A restricted key may not read the subscription; it is still accepted when ElevenLabs says only that permission is missing.
@@ -198,10 +193,6 @@ async function balance(provider, apiKey) {
       const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey });
       const q = r.ok ? Number(r.body?.data?.remaining_quota) : NaN;
       return Number.isFinite(q) ? { amount: q, unit: 'API quota' } : null;
-    }
-    if (provider === 'runway') {
-      const r = await probe('https://api.dev.runwayml.com/v1/organization', { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': '2024-11-06' });
-      return r.ok && r.body?.creditBalance !== undefined ? { amount: Number(r.body.creditBalance), unit: 'credits' } : null;
     }
   } catch { return null; }
   return null;

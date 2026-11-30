@@ -333,7 +333,6 @@ export class StudioGeneratorComponent implements OnInit, OnDestroy {
 
   readonly modes: { key: Mode; label: string; hint: string; icon: string }[] = [
     { key: 'poster', label: 'Poster', hint: 'Offers, launches, festivals, events', icon: '🖼️' },
-    { key: 'video', label: 'Video', hint: 'Reels, Shorts, promos, animated posters', icon: '🎬' },
     { key: 'post', label: 'Social post', hint: 'Captions, hashtags, CTA per platform', icon: '✍️' },
     { key: 'carousel', label: 'Carousel', hint: 'Multi-slide posts with one design', icon: '🎠' }
   ];

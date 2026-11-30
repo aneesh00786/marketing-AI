@@ -76,9 +76,9 @@ describe('AI Content Studio', () => {
       req.flush({});
     });
 
-    it('shows the four options and usage; an option without a provider says how to set it up', () => {
+    it('shows the three options (videos are made in Video Studio) and usage; an option without a provider says how to set it up', () => {
       init(CAPS({ image: { available: false, reason: 'Add OPENAI_API_KEY or FAL_KEY on the server to generate images.' } }));
-      expect(Array.from(el().querySelectorAll('.st-mode b')).map(b => b.textContent)).toEqual(['Poster', 'Video', 'Social post', 'Carousel']);
+      expect(Array.from(el().querySelectorAll('.st-mode b')).map(b => b.textContent)).toEqual(['Poster', 'Social post', 'Carousel']);
       expect(el().textContent).toContain('40 / 2000 credits');
       expect(el().textContent).toContain('Add OPENAI_API_KEY or FAL_KEY');
       expect(el().querySelector('form')).withContext('no form for an unavailable option').toBeNull();

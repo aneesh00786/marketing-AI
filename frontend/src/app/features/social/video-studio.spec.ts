@@ -26,18 +26,14 @@ describe('VideoStudioComponent', () => {
   };
   afterEach(() => http.verify());
 
-  it('generates a video for a campaign; asks before an expensive one; follows it and opens the result in the editor', () => {
+  it('creates videos only as presenter videos (HeyGen) or from the library; a finished video opens in the editor', () => {
     start();
-    spyOn(window, 'confirm').and.returnValue(true);
-    c.gen = { ...c.gen, campaignId: 3, title: 'Reel', prompt: 'A van in the city', aspect: '9:16', durationSeconds: 5 };
-    c.generate();
-    const first = http.expectOne(r => r.url.endsWith('/studio/ai/video'));
-    expect([first.request.body.campaignId, first.request.body.kind, first.request.body.confirm]).toEqual([3, 'reel', undefined]);
-    first.flush({ code: 'CONFIRMATION_REQUIRED', details: { estimate: { credits: 55 } } }, { status: 409, statusText: 'x' });
-    const again = http.expectOne(r => r.url.endsWith('/studio/ai/video'));
-    expect(again.request.body.confirm).toBeTrue();
-    expect(again.request.body.requestKey).toBe(first.request.body.requestKey, 'same click, same key: never charged twice');
-    again.flush({ generation: { id: 7, kind: 'video', status: 'completed', assets: [{ id: 12, type: 'video', url: '/m/v12.mp4' }] } });
+    f.detectChanges();
+    const tabs = Array.from(el().querySelectorAll('.vs-create .vs-tabs button')).map(b => b.textContent!.trim());
+    expect(tabs).toEqual(['🧑‍💼 Presenter video', '🗂️ From library or upload']);
+    expect(el().textContent).not.toContain('Runway');
+    expect(c.source).toBe('presenter');
+    (c as any).follow({ id: 7, kind: 'presenter', status: 'completed', assets: [{ id: 12, type: 'video', url: '/m/v12.mp4' }] });
     http.expectOne(r => r.url.endsWith('/social/media') && r.params.get('type') === 'video').flush({ items: [vid({ id: 12, title: 'Reel' })] });
     expect(c.step).toBe('edit');
     expect(c.video.id).toBe(12);

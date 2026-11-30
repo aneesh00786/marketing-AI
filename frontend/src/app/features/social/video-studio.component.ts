@@ -29,7 +29,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
     <header class="vs-head">
       <div>
         <h2>🎬 Video Studio</h2>
-        <p class="muted small">Create a video with AI or from your library, edit it, then publish it. Every edit is saved as a new version; the original is kept.</p>
+        <p class="muted small">Create a presenter video (a person speaking your script, made with HeyGen) or use a video from your library, edit it, then publish it. Every edit is saved as a new version; the original is kept.</p>
       </div>
       <div class="vs-head-side">
         <button *ngIf="embedded" type="button" class="btn btn-secondary btn-sm" (click)="closed.emit()">Close</button>
@@ -49,52 +49,9 @@ const round = (n: number) => Math.round(n * 10) / 10;
     <!-- ============================================================ 1. Create -->
     <div *ngIf="step === 'create'" class="vs-create">
       <div class="vs-tabs" role="tablist">
-        <button type="button" role="tab" [class.on]="source === 'ai'" (click)="source = 'ai'">✨ Generate with AI</button>
         <button type="button" role="tab" [class.on]="source === 'presenter'" (click)="openPresenter()">🧑‍💼 Presenter video</button>
         <button type="button" role="tab" [class.on]="source === 'library'" (click)="source = 'library'; loadLibrary()">🗂️ From library or upload</button>
       </div>
-
-      <!-- AI -->
-      <form *ngIf="source === 'ai'" class="vs-card vs-form" (ngSubmit)="generate()">
-        <div class="banner" *ngIf="caps && !caps.video?.available">🔑 {{ caps.video?.reason || 'AI video is not available.' }}</div>
-        <label *ngIf="!campaignId">Campaign (its product is the video's subject)
-          <select class="hud-input" name="cmp" [(ngModel)]="gen.campaignId" required>
-            <option [ngValue]="null">Choose a campaign…</option>
-            <option *ngFor="let c of campaigns" [ngValue]="c.id">{{ c.name }}</option>
-          </select></label>
-        <label>Title <input class="hud-input" name="title" [(ngModel)]="gen.title" maxlength="200" placeholder="e.g. Summer sale reel" required /></label>
-        <label class="vs-wide">What happens in the video
-          <textarea class="hud-textarea" name="prompt" rows="3" [(ngModel)]="gen.prompt" maxlength="2000" placeholder="e.g. The app on a phone, a delivery van moving through the city, happy shop owner" required></textarea></label>
-        <div class="vs-row">
-          <label>Format
-            <select class="hud-input" name="aspect" [(ngModel)]="gen.aspect">
-              <option *ngFor="let a of aspects" [value]="a.key" [disabled]="!aspectOk(a.key)">{{ a.label }}</option>
-            </select></label>
-          <label>Length
-            <select class="hud-input" name="dur" [(ngModel)]="gen.durationSeconds">
-              <option *ngFor="let d of durations" [ngValue]="d">{{ d }} seconds</option>
-            </select></label>
-          <label>Mood
-            <select class="hud-input" name="mood" [(ngModel)]="gen.mood">
-              <option *ngFor="let m of moods" [value]="m">{{ m === 'auto' ? 'Automatic' : (m | titlecase) }}</option>
-            </select></label>
-          <label>Camera
-            <select class="hud-input" name="cam" [(ngModel)]="gen.camera">
-              <option *ngFor="let c of cameras" [value]="c">{{ c === 'auto' ? 'Automatic' : c.replace('_', ' ') }}</option>
-            </select></label>
-        </div>
-        <div class="vs-wide">
-          <span class="small">Starting image <span class="muted">(optional: the video animates it; otherwise one is created)</span></span>
-          <div class="vs-picks">
-            <button type="button" class="vs-pick none" [class.on]="!gen.imageAssetId" (click)="gen.imageAssetId = null">Automatic</button>
-            <button type="button" class="vs-pick" *ngFor="let i of images | slice:0:24" [class.on]="gen.imageAssetId === i.id" (click)="gen.imageAssetId = i.id" [title]="i.title"><img [src]="i.url" alt="" loading="lazy" /></button>
-          </div>
-        </div>
-        <div class="vs-actions vs-wide">
-          <button type="submit" class="btn btn-primary" [disabled]="busy || !canGenerate()">{{ busy ? 'Starting…' : '✨ Generate video' }}</button>
-          <span class="muted small">Uses your video provider's credit. You will see the estimate first for longer videos.</span>
-        </div>
-      </form>
 
       <!-- Presenter video (HeyGen) -->
       <div *ngIf="source === 'presenter'" class="vs-card vs-pres">
@@ -231,7 +188,7 @@ const round = (n: number) => Math.round(n * 10) / 10;
           <label class="btn btn-secondary btn-sm vs-upload">⬆ Upload video<input type="file" accept="video/mp4,video/quicktime,video/webm" (change)="upload($event)" hidden /></label>
         </div>
         <div class="vs-progress" *ngIf="uploadPct !== null"><i [style.width.%]="uploadPct"></i><span>Uploading {{ uploadPct }}%</span></div>
-        <p class="muted" *ngIf="libraryLoaded && !rootVideos.length">No videos yet. Upload one or generate one with AI.</p>
+        <p class="muted" *ngIf="libraryLoaded && !rootVideos.length">No videos yet. Upload one or create a presenter video.</p>
         <div class="vs-lib">
           <button type="button" class="vs-lib-item" *ngFor="let v of rootVideos" (click)="useVideo(v)">
             <video [src]="v.url" preload="metadata" muted playsinline></video>
@@ -441,6 +398,8 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   @Input() assetId: number | null = null;
   @Input() prompt = '';
   @Input() title = '';
+  /** Open on this way of creating (the campaign's Step 5 opens Presenter video). */
+  @Input() startWith: 'library' | 'presenter' | null = null;
   /** Shown over another page (Close button). */
   @Input() embedded = false;
   @Output() toast = new EventEmitter<string>();
@@ -453,7 +412,7 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   readonly Math = Math;
   readonly round = round;
   step: Step = 'create';
-  source: 'ai' | 'library' | 'presenter' = 'ai';
+  source: 'library' | 'presenter' = 'presenter';
   caps: any = null;
   campaigns: any[] = [];
   images: any[] = [];
@@ -468,10 +427,6 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   job: Generation | null = null;
   private poll: any = null;
 
-  readonly aspects = [{ key: '9:16', label: '9:16 · Reels, Stories, Shorts' }, { key: '16:9', label: '16:9 · YouTube, Facebook' }, { key: '1:1', label: '1:1 · Feed' }, { key: '4:3', label: '4:3' }, { key: '3:4', label: '3:4' }];
-  readonly moods = ['auto', 'energetic', 'calm', 'luxury', 'playful', 'cinematic', 'corporate'];
-  readonly cameras = ['auto', 'static', 'slow_zoom', 'pan', 'orbit', 'tracking', 'handheld'];
-  gen: any = { campaignId: null, title: '', prompt: '', aspect: '9:16', durationSeconds: 5, mood: 'auto', camera: 'auto', imageAssetId: null };
 
   // Presenter video (HeyGen)
   readonly languages = ['English', 'Hinglish', 'Hindi', 'Tamil', 'Telugu', 'Malayalam', 'Kannada', 'Marathi', 'Bengali', 'Gujarati', 'Arabic', 'Spanish', 'French'];
@@ -508,9 +463,6 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   constructor(private studio: StudioApiService, private social: SocialApiService) {}
 
   ngOnInit(): void {
-    this.gen.campaignId = this.campaignId;
-    this.gen.title = this.title;
-    this.gen.prompt = this.prompt;
     this.pub.title = this.title;
     forkJoin({
       caps: this.studio.capabilities().pipe(catchError(() => of(null))),
@@ -520,12 +472,13 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
       settings: this.social.settings().pipe(catchError(() => of(null)))
     }).subscribe(r => {
       this.caps = r.caps?.capabilities || null;
-      if (this.caps?.video?.durations?.length && !this.caps.video.durations.includes(this.gen.durationSeconds)) this.gen.durationSeconds = this.caps.video.durations[0];
       this.campaigns = r.campaigns?.campaigns || [];
       this.images = r.images?.items || [];
       this.accounts = r.accounts?.accounts || [];
       this.requireApproval = r.settings?.settings?.requireApproval !== false;
       if (this.requireApproval) this.pub.when = 'schedule';
+      // Videos are presenter videos (HeyGen); an existing or uploaded video can also be edited and published.
+      if (this.startWith === 'library') this.source = 'library'; else this.openPresenter();
     });
     this.loadLibrary(() => { if (this.assetId) { const v = this.videos.find(x => x.id === this.assetId); if (v) this.useVideo(v); } });
     this.social.media({ type: 'audio', limit: 100 }).subscribe({ next: r => this.music = r.items || [], error: () => {} });
@@ -535,31 +488,6 @@ export class VideoStudioComponent implements OnInit, OnDestroy {
   go(s: Step): void { if (s !== 'create' && !this.video) return; this.step = s; if (s !== 'edit') this.player?.nativeElement.pause(); }
 
   // ------------------------------------------------------------ create
-  get durations(): number[] { return this.caps?.video?.durations || [5, 10]; }
-  aspectOk(a: string): boolean { return !this.caps?.video?.aspects || this.caps.video.aspects.includes(a); }
-  canGenerate(): boolean { return !!this.caps?.video?.available && !!(this.campaignId || this.gen.campaignId) && !!this.gen.title.trim() && this.gen.prompt.trim().length >= 3; }
-
-  generate(confirm = false, key = requestKey()): void {
-    if (!this.canGenerate()) return;
-    const body = { requestKey: key, title: this.gen.title.trim(), prompt: this.gen.prompt.trim(), kind: this.gen.aspect === '9:16' ? 'reel' : 'promo', durationSeconds: this.gen.durationSeconds,
-      aspect: this.gen.aspect, mood: this.gen.mood, camera: this.gen.camera, imageAssetId: this.gen.imageAssetId, campaignId: this.campaignId || this.gen.campaignId,
-      ...(this.contentItemId ? { contentItemId: this.contentItemId } : {}), ...(confirm ? { confirm: true } : {}) };
-    this.busy = true; this.error = '';
-    this.studio.generate('video', body).subscribe({
-      next: r => { this.busy = false; this.follow(r.generation); },
-      error: e => {
-        this.busy = false;
-        if (e?.error?.code === 'CONFIRMATION_REQUIRED') {
-          const est = e.error.details?.estimate;
-          if (confirm || !window.confirm(`This video uses about ${est?.credits ?? '?'} credits on your video provider${est?.costUsd ? ` (about $${est.costUsd})` : ''}. Create it?`)) return;
-          this.generate(true, key);
-          return;
-        }
-        this.error = err(e);
-      }
-    });
-  }
-
   private follow(g: Generation): void {
     this.job = g;
     clearTimeout(this.poll);
