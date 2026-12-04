@@ -506,6 +506,29 @@
               </dl>
             </section>
           </div>
+          <div class="tp-two" *ngIf="m.scheduler || m.support">
+            <section class="tp-card" *ngIf="m.scheduler as sc">
+              <h3>Scheduler <small class="muted">demos, meetings, appointments, calls</small></h3>
+              <dl class="tp-dl" *ngIf="sc.events; else noEvents">
+                <dt>Events in the period</dt><dd>{{ sc.events }} <small>{{ sc.demos }} demo{{ sc.demos === 1 ? '' : 's' }} · {{ sc.meetings }} meeting{{ sc.meetings === 1 ? '' : 's' }}/appointment{{ sc.meetings === 1 ? '' : 's' }}</small></dd>
+                <dt>Held</dt><dd>{{ sc.completed }} <small *ngIf="sc.completionRate !== null">({{ pct(sc.completionRate) }} of those due)</small></dd>
+                <dt>No-shows</dt><dd>{{ sc.noShows }}</dd>
+                <dt>Cancelled</dt><dd>{{ sc.cancelled }}</dd>
+                <dt>Past, not marked</dt><dd [class.warn-text]="sc.notMarked > 0">{{ sc.notMarked }}</dd>
+              </dl>
+              <ng-template #noEvents><p class="tp-emptystate">No Scheduler events in this period.</p></ng-template>
+            </section>
+            <section class="tp-card" *ngIf="m.support as su">
+              <h3>Customer support <small class="muted">CRM tickets assigned to them</small></h3>
+              <dl class="tp-dl" *ngIf="su.resolved || su.openNow || su.assignedInPeriod; else noTickets">
+                <dt>Resolved in the period</dt><dd>{{ su.resolved }}</dd>
+                <dt>Average time to resolve</dt><dd>{{ hours(su.avgResolveHours) }}</dd>
+                <dt>New in the period</dt><dd>{{ su.assignedInPeriod }}</dd>
+                <dt>Open now</dt><dd>{{ su.openNow }} <small [class.warn-text]="su.highPriorityOpen > 0">{{ su.highPriorityOpen }} high priority</small></dd>
+              </dl>
+              <ng-template #noTickets><p class="tp-emptystate">No support tickets assigned.</p></ng-template>
+            </section>
+          </div>
           <div class="tp-two">
             <section class="tp-card">
               <h3>Daily activity <small class="muted">calls, follow-ups, emails, notes &amp; activities</small></h3>

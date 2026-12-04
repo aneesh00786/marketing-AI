@@ -1039,7 +1039,9 @@ export class TeamPerformanceComponent implements OnInit {
       'Emails sent (individual)': m.emails.sent, 'Emails delivered': m.emails.delivered ?? '', 'Emails opened': m.emails.opened ?? '', 'Email open %': m.emails.openRate ?? '',
       'Emails clicked': m.emails.clicked ?? '', 'Product emails': m.emails.productEmails, 'Campaigns created': m.emails.campaignsCreated, 'Campaigns sent': m.emails.campaignsSent,
       'Campaign recipients': m.emails.campaignRecipients, 'Campaign delivered': m.emails.campaignDelivered, 'Campaign opened': m.emails.campaignOpened, 'Campaign clicked': m.emails.campaignClicked,
-      'Social campaigns': m.social.campaigns, 'Posts created': m.social.posts, 'Posts published': m.social.published, 'AI content generated': m.social.aiGenerations
+      'Social campaigns': m.social.campaigns, 'Posts created': m.social.posts, 'Posts published': m.social.published, 'AI content generated': m.social.aiGenerations,
+      'Scheduler events': m.scheduler?.events ?? '', 'Events held': m.scheduler?.completed ?? '', 'No-shows': m.scheduler?.noShows ?? '', 'Events cancelled': m.scheduler?.cancelled ?? '', Demos: m.scheduler?.demos ?? '',
+      'Tickets resolved': m.support?.resolved ?? '', 'Avg hours to resolve': m.support?.avgResolveHours ?? '', 'Tickets open now': m.support?.openNow ?? '', 'High-priority open': m.support?.highPriorityOpen ?? ''
     };
   }
 

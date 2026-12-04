@@ -42,9 +42,9 @@
                 <span class="nav-label">{{ s.label }}</span>
               </button>
             </div>
-            <div class="nav-sub" *ngIf="item.route === 'emails' && currentRoute === 'emails' && !sidebarCollapsed" role="group" aria-label="Mail Center sections">
+            <div class="nav-sub" *ngIf="(item.route === 'emails' || item.route === 'email-campaigns') && currentRoute === item.route && !sidebarCollapsed" role="group" [attr.aria-label]="item.label + ' sections'">
               <button *ngFor="let s of mailSubnav" type="button" class="nav-sub-item" [class.active]="mailSection === s.key"
-                      [attr.aria-current]="mailSection === s.key ? 'page' : null" (click)="navigate('emails', s.key)">
+                      [attr.aria-current]="mailSection === s.key ? 'page' : null" (click)="navigate(item.route, s.key)">
                 <app-icon [name]="s.icon" [size]="16"></app-icon>
                 <span class="nav-label">{{ s.label }}</span>
                 <span class="nav-count" *ngIf="s.key === 'approvals' && pendingApprovalCount">{{ pendingApprovalCount }}</span>
@@ -294,7 +294,7 @@
           <button class="btn btn-primary btn-sm" (click)="openDraftForProduct(prod.id)">
             📝 Create AI Email Draft
           </button>
-          <button class="btn btn-secondary btn-sm" (click)="currentRoute = 'businesses'">
+          <button class="btn btn-secondary btn-sm" (click)="onDashboardNavigate({ route: 'social', section: 'generator' })" title="Plan a social media campaign for this product">
             📢 Generate Campaign
           </button>
           <button class="btn btn-danger btn-sm" (click)="deleteDigitalProduct(prod.id)">
@@ -497,9 +497,9 @@
   <!-- MAIL CENTER: overview, inbox, sent mail, drafts, approvals, product emails, campaigns, templates, logs, settings -->
   <!-- =================================================================== -->
   <!-- Loaded on first use (keeps the initial bundle small). The former Mail Drafts page is its Drafts section. -->
-  <ng-container *ngIf="currentRoute === 'emails'">
+  <ng-container *ngIf="currentRoute === 'emails' || currentRoute === 'email-campaigns'">
     @defer (on immediate) {
-      <app-mail-center class="hud-panel full-width-panel" [(section)]="mailSection" [productEmailsEnabled]="!!serverStatus?.features?.productEmails"
+      <app-mail-center class="hud-panel full-width-panel" [section]="mailSection" (sectionChange)="onMailSection($event)" [menu]="currentRoute === 'email-campaigns' ? 'campaigns' : 'mail'" [productEmailsEnabled]="!!serverStatus?.features?.productEmails"
         [products]="digitalProducts" [drafts]="drafts" [draftsState]="draftsState"
         [imapReady]="mailStatus ? !!mailStatus.replies?.workspaceInbox : (mailConfigLoaded ? !!mailConfig.has_imap_auth : null)" [mailboxVersion]="mailboxVersion" [unread]="inboxUnread" (unreadChange)="inboxUnread = $event"
         (compose)="openCompose()" (reply)="replyToEmail($event)" (forward)="forwardEmail($event)" (smartReply)="applySmartReply($event.reply, $event.email)" (sendAgain)="sendEmailAgain($event)"

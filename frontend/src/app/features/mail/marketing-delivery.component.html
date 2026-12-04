@@ -18,7 +18,7 @@
       <button type="button" class="btn btn-primary btn-sm" (click)="approve()" [disabled]="!confirmed || busy">{{ busy ? 'Approving…' : 'Approve for marketing' }}</button>
     </div>
     <p class="md-sub" *ngIf="status.code === 'MARKETING_NOT_APPROVED' && !canConfigure">A workspace Owner or Admin can approve it here.</p>
-    <p class="md-sub" *ngIf="status.code === 'MARKETING_PROVIDER_BLOCKED' || status.code === 'MARKETING_SMTP_REQUIRED'">Enter your own SMTP mailbox above and save, then approve it here. Transactional/direct Compose emails can still go through ZeptoMail.</p>
+    <p class="md-sub" *ngIf="status.code === 'MARKETING_PROVIDER_BLOCKED' || status.code === 'MARKETING_SMTP_REQUIRED'">Add your own SMTP mailbox in Mail Center → Settings → Sending and save, then approve it here. Transactional/direct Compose emails can still go through ZeptoMail.</p>
     <p class="md-sub" *ngIf="status.code === 'MARKETING_NOT_APPROVED'">Approval applies to the saved SMTP settings; saving a different SMTP account clears it.</p>
     <button type="button" class="link-btn" *ngIf="status.allowed && canConfigure" (click)="withdraw()" [disabled]="busy">Withdraw approval</button>
   </ng-container>

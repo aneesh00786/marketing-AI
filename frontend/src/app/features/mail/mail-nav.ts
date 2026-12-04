@@ -2,7 +2,7 @@
 export type DataState = 'loading' | 'ready' | 'error';
 
 /** Sections of the Mail Center. Each maps to existing functionality; none adds new sending paths. */
-export type MailSection = 'overview' | 'inbox' | 'sent' | 'drafts' | 'approvals' | 'product-emails' | 'campaigns' | 'deliverability' | 'templates' | 'logs' | 'settings';
+export type MailSection = 'overview' | 'inbox' | 'sent' | 'drafts' | 'approvals' | 'product-emails' | 'campaigns' | 'deliverability' | 'templates' | 'campaign-settings' | 'logs' | 'settings';
 
 /** Tab groups, shown with a divider between them: day-to-day mail, campaigns & content, records & setup. */
 export type MailGroup = 'mail' | 'campaigns' | 'admin';
@@ -17,9 +17,17 @@ export const MAIL_SECTIONS: { key: MailSection; label: string; hint: string; gro
   { key: 'campaigns', label: 'Campaigns', hint: 'Email campaigns and contact lists, sent with Amazon SES', group: 'campaigns', icon: 'campaigns' },
   { key: 'deliverability', label: 'Deliverability', hint: 'Delivery, bounce, complaint and unsubscribe rates of campaigns, and sender warm-up', group: 'campaigns', icon: 'shield' },
   { key: 'templates', label: 'Email Templates', hint: 'Reusable HTML email templates', group: 'campaigns', icon: 'template' },
+  { key: 'campaign-settings', label: 'Settings', hint: 'Marketing email approval, tracking & privacy, and the Amazon SES connection that sends campaigns', group: 'campaigns', icon: 'settings' },
   { key: 'logs', label: 'Logs', hint: 'What was sent: sent campaigns and sent emails, by date', group: 'admin', icon: 'logs' },
-  { key: 'settings', label: 'Settings', hint: 'Mailbox, marketing approval, tracking and Amazon SES: all mail settings in one place', group: 'admin', icon: 'settings' }
+  { key: 'settings', label: 'Settings', hint: 'The mailbox: sending and replies (IMAP)', group: 'admin', icon: 'settings' }
 ];
+
+/**
+ * Mail Center is shown as two menus: Mail Center (day-to-day mail, logs and settings) and Email Campaigns
+ * (campaigns, product emails, deliverability and templates). A section's menu follows its group.
+ */
+export type MailMenu = 'mail' | 'campaigns';
+export function menuOf(section: MailSection): MailMenu { return MAIL_SECTIONS.find(s => s.key === section)?.group === 'campaigns' ? 'campaigns' : 'mail'; }
 
 /** Draft statuses that need someone with mail.send: approve, send, or confirm an unknown delivery. */
 export const APPROVAL_STATUSES = ['Draft', 'Approved', 'Needs Review'];
@@ -32,7 +40,7 @@ export const APPROVAL_STATUSES = ['Draft', 'Approved', 'Needs Review'];
 export function visibleMailSections(opts: { productEmails: boolean; settings?: boolean; tabs?: Set<string> | null }): MailSection[] {
   return MAIL_SECTIONS.map(s => s.key)
     .filter(k => k !== 'product-emails' || opts.productEmails)
-    .filter(k => k !== 'settings' || opts.settings !== false)
+    .filter(k => (k !== 'settings' && k !== 'campaign-settings') || opts.settings !== false)
     .filter(k => { const tab = TAB_KEYS[k]; return !opts.tabs || !tab || opts.tabs.has(tab); });
 }
 

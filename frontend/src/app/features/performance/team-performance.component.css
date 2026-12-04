@@ -363,3 +363,6 @@ app-perf-gauge.dc:hover { opacity: .85; }
 .tp-legend-list li.dc { border-radius: 6px; padding: 2px 4px; }
 .tp-legend-list li.dc:hover { background: var(--surface-hover, rgba(148, 163, 184, .1)); }
 @media (max-width: 720px) { .tp-views button { padding: 8px 12px; } .tp-views > .muted { width: 100%; margin: 4px 0 0; } }
+
+/* Scheduler and support cards */
+.warn-text { color: var(--warning-text, #b45309); font-weight: 600; }

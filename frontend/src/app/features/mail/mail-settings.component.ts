@@ -17,12 +17,13 @@ const BLANK = {
 };
 
 /**
- * Mail Center → Settings: every mail setting in one place, one tab per topic.
+ * Mail settings, one tab per topic, shown in two places: Mail Center → Settings (Sending, Replies) and
+ * Email Campaigns → Settings (Marketing email, Tracking & privacy, Amazon SES).
  *  Sending            — sender and outbound connection (ZeptoMail or SMTP)
  *  Replies (IMAP)     — inbound mailbox replies are synced from
  *  Marketing email    — approve the saved SMTP mailbox for marketing
  *  Tracking & privacy — open/click tracking and the ZeptoMail delivery webhook
- *  Campaigns          — the Amazon SES connection that sends campaigns
+ *  Amazon SES         — the Amazon SES connection that sends campaigns
  * Sending and Replies save the same mailbox settings, so each has the Save button.
  * Owners/Admins (mail.configure) edit; the server enforces it. Others see what applies and why.
  */
@@ -41,14 +42,26 @@ export class MailSettingsComponent implements OnInit {
   @Output() openSection = new EventEmitter<string>();
   /** Open on a given tab (e.g. 'campaigns' from the Campaigns "Set up in Settings" link). */
   @Input() initialTab: SettingsTab | null = null;
+  /**
+   * Which settings: Mail Center → Settings (the mailbox: Sending, Replies) or Email Campaigns → Settings
+   * (Marketing email, Tracking & privacy, the Amazon SES connection for campaigns).
+   */
+  @Input() scope: 'mail' | 'campaigns' | 'all' = 'all';
 
-  readonly tabs: { id: SettingsTab; label: string }[] = [
-    { id: 'sending', label: 'Sending' },
-    { id: 'replies', label: 'Replies (IMAP)' },
-    { id: 'marketing', label: 'Marketing email' },
-    { id: 'tracking', label: 'Tracking & privacy' },
-    { id: 'campaigns', label: 'Campaigns' }
+  private readonly allTabs: { id: SettingsTab; label: string; scope: 'mail' | 'campaigns' }[] = [
+    { id: 'sending', label: 'Sending', scope: 'mail' },
+    { id: 'replies', label: 'Replies (IMAP)', scope: 'mail' },
+    { id: 'marketing', label: 'Marketing email', scope: 'campaigns' },
+    { id: 'tracking', label: 'Tracking & privacy', scope: 'campaigns' },
+    { id: 'campaigns', label: 'Amazon SES', scope: 'campaigns' }
   ];
+  get heading(): string { return this.scope === 'campaigns' ? 'Campaign settings' : this.scope === 'mail' ? 'Mailbox settings' : 'Mail settings'; }
+  get intro(): string {
+    return this.scope === 'campaigns' ? 'How campaigns and other marketing email are sent and tracked: marketing approval, tracking & privacy, and Amazon SES. Changes apply to emails sent from now on.'
+      : this.scope === 'mail' ? 'The company mailbox: how this workspace sends email and receives replies. Campaign settings are in Email Campaigns → Settings.'
+        : 'Everything that decides how this workspace sends and tracks email. Changes apply to emails sent from now on.';
+  }
+  get tabs(): { id: SettingsTab; label: string }[] { return this.allTabs.filter(t => this.scope === 'all' || t.scope === this.scope); }
   tab: SettingsTab = 'sending';
 
   config: any = { ...BLANK };
@@ -68,6 +81,7 @@ export class MailSettingsComponent implements OnInit {
   ngOnInit(): void {
     const wanted = this.initialTab ? (TAB_ALIASES[this.initialTab] || this.initialTab) : null;
     if (wanted && this.tabs.some(t => t.id === wanted)) this.tab = wanted as SettingsTab;
+    else if (!this.tabs.some(t => t.id === this.tab)) this.tab = this.tabs[0]?.id || 'sending';
     this.load();
   }
 
@@ -127,7 +141,12 @@ export class MailSettingsComponent implements OnInit {
     });
   }
 
-  select(id: SettingsTab): void { this.tab = id; }
+  /** A tab of the other settings page (e.g. Marketing email from Sending) opens there. */
+  select(id: SettingsTab): void {
+    if (this.tabs.some(t => t.id === id)) { this.tab = id; return; }
+    const there = this.allTabs.find(t => t.id === id)?.scope;
+    this.openSection.emit(there === 'campaigns' ? 'campaign-settings' : 'settings');
+  }
 
   /** Arrow keys, Home and End move between tabs (and open them), per the WAI-ARIA tabs pattern. */
   onTabKey(ev: KeyboardEvent): void {

@@ -9,7 +9,7 @@ import { ProductEmailsComponent } from './product-emails.component';
 import { EmailCampaignsComponent } from './email-campaigns.component';
 import { EmailTemplatesComponent } from './email-templates.component';
 import type { TemplateUseTarget } from './email-templates.component';
-import { DataState, MAIL_SECTIONS, MailSection, visibleMailSections } from './mail-nav';
+import { DataState, MAIL_SECTIONS, MailMenu, MailSection, menuOf, visibleMailSections } from './mail-nav';
 import { MailSettingsComponent } from './mail-settings.component';
 import { MailActivityChartsComponent } from './mail-activity-charts.component';
 import { MailLogsComponent } from './mail-logs.component';
@@ -32,6 +32,8 @@ import { MailSentComponent } from './mail-sent.component';
 })
 export class MailCenterComponent implements OnInit {
   @Input() section: MailSection = 'overview';
+  /** Which menu this is: Mail Center (mail, logs, settings) or Email Campaigns (campaigns, product emails, deliverability, templates). */
+  @Input() menu: MailMenu = 'mail';
   @Output() sectionChange = new EventEmitter<MailSection>();
   @Input() productEmailsEnabled = false;
   @Input() products: any[] = [];
@@ -120,8 +122,11 @@ export class MailCenterComponent implements OnInit {
 
   get sections() {
     const keys = visibleMailSections({ productEmails: this.productEmailsEnabled, settings: this.canConfigure, tabs: this.mailTabs });
-    return MAIL_SECTIONS.filter(s => keys.includes(s.key));
+    return MAIL_SECTIONS.filter(s => keys.includes(s.key) && menuOf(s.key) === this.menu);
   }
+  get menuTitle(): string { return this.menu === 'campaigns' ? 'Email Campaigns' : 'Mail Center'; }
+  /** The first section of this menu (Overview in Mail Center, Campaigns in Email Campaigns). */
+  get home(): MailSection { return this.menu === 'campaigns' ? (this.sections.find(s => s.key === 'campaigns')?.key || this.sections[0]?.key || 'campaigns') : 'overview'; }
 
   get activeLabel(): string { return this.sections.find(s => s.key === this.active)?.label || ''; }
 
@@ -130,14 +135,14 @@ export class MailCenterComponent implements OnInit {
 
   /** The section shown: the requested one if this workspace has it, otherwise the overview. */
   get active(): MailSection {
-    return this.sections.some(s => s.key === this.section) ? this.section : 'overview';
+    return this.sections.some(s => s.key === this.section) ? this.section : this.home;
   }
 
   go(section: MailSection, opts: { status?: string | null; draftId?: number | null } = {}): void {
-    if (section === 'settings' && !this.canConfigure) return;
+    if ((section === 'settings' || section === 'campaign-settings') && !this.canConfigure) return;
     if (section !== 'templates') this.templateStartNew = false;
     if (section === 'sent') this.sentStatus = opts.status ?? null;
-    if (section !== 'settings') this.settingsTab = null;
+    if (section !== 'settings' && section !== 'campaign-settings') this.settingsTab = null;
     this.draftStatus = opts.status ?? null;
     this.draftId = opts.draftId ?? null;
     this.section = section;

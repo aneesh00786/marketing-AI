@@ -36,7 +36,7 @@ import { MembersComponent } from './features/members/members.component';
 import type { TemplateUseTarget } from './features/mail/email-templates.component';
 import { TemplatePickerComponent } from './features/mail/template-picker.component';
 import { MailCenterComponent } from './features/mail/mail-center.component';
-import { DataState, MAIL_SECTIONS, MailSection, mailSectionFromLink, visibleMailSections } from './features/mail/mail-nav';
+import { DataState, MAIL_SECTIONS, MailSection, mailSectionFromLink, menuOf, visibleMailSections } from './features/mail/mail-nav';
 import { EmailPreviewComponent } from './features/mail/email-preview.component';
 import { findTokens, fillTokens, defaultTokenValues } from './features/mail/template-utils';
 import { localDay, serverTime } from './core/time';
@@ -58,7 +58,7 @@ export class AppComponent implements OnInit, OnDestroy {
   draftTemplate: { id: number; name: string } | null = null;
   composeTemplateName = '';
   composeTokenValues: Record<string, string> = {};
-  currentRoute: 'dashboard' | 'products' | 'crm' | 'admin' | 'leads' | 'emails' | 'businesses' | 'social' | 'voice' | 'appointments' | 'members' | 'performance' | 'credits' = 'dashboard';
+  currentRoute: 'dashboard' | 'products' | 'crm' | 'admin' | 'leads' | 'emails' | 'email-campaigns' | 'businesses' | 'social' | 'voice' | 'appointments' | 'members' | 'performance' | 'credits' = 'dashboard';
 
   // ---------- App shell (sidebar, top bar, menus) ----------
   readonly navGroups: { label: string; items: { route: AppComponent['currentRoute']; label: string; icon: string; subtitle: string }[] }[] = [
@@ -80,14 +80,14 @@ export class AppComponent implements OnInit, OnDestroy {
     {
       label: 'Communicate',
       items: [
-        { route: 'emails', label: 'Mail Center', icon: 'mail', subtitle: 'Inbox, sent mail, drafts, approvals, campaigns and templates' }
+        { route: 'emails', label: 'Mail Center', icon: 'mail', subtitle: 'Inbox, sent mail, drafts, approvals, logs and mail settings' }
       ]
     },
     {
       label: 'Market',
       items: [
         { route: 'social', label: 'Social Media Marketing', icon: 'social', subtitle: 'Accounts, campaigns, publishing and real analytics' },
-        { route: 'businesses', label: 'AI Campaigns', icon: 'campaigns', subtitle: 'Campaign Command Center: AI strategy, audience, email and social' }
+        { route: 'email-campaigns', label: 'Email Campaigns', icon: 'campaigns', subtitle: 'Campaigns, product emails, deliverability and email templates' }
       ]
     },
     {
@@ -136,7 +136,13 @@ export class AppComponent implements OnInit, OnDestroy {
     // Same as Mail Center's own tabs: Settings only with mail.configure, limited tabs only when allowed.
     const keys = visibleMailSections({ productEmails: !!this.serverStatus?.features?.productEmails,
       settings: this.myCaps ? this.myCaps.has('mail.configure') : undefined, tabs: this.myMailTabs });
-    return MAIL_SECTIONS.filter(s => keys.includes(s.key));
+    return MAIL_SECTIONS.filter(s => keys.includes(s.key) && menuOf(s.key) === (this.currentRoute === 'email-campaigns' ? 'campaigns' : 'mail'));
+  }
+  /** Email Campaigns sections this person can open (the menu is hidden when there are none). */
+  get campaignSubnav() {
+    const keys = visibleMailSections({ productEmails: !!this.serverStatus?.features?.productEmails,
+      settings: this.myCaps ? this.myCaps.has('mail.configure') : undefined, tabs: this.myMailTabs });
+    return MAIL_SECTIONS.filter(s => keys.includes(s.key) && menuOf(s.key) === 'campaigns');
   }
   get pendingApprovalCount(): number { return this.drafts.filter(d => ['Draft', 'Approved', 'Needs Review'].includes(d.status)).length; }
 
@@ -157,6 +163,7 @@ export class AppComponent implements OnInit, OnDestroy {
   showNavItem(route: AppComponent['currentRoute']): boolean {
     if (route === 'crm') return !!this.crmAccess;
     if (route === 'admin') return this.platformAdmin;
+    if (route === 'email-campaigns') return this.canOpen('emails') && this.campaignSubnav.length > 0;
     if (route === 'credits') return !!this.myCaps?.has('workspace.manage');
     return this.canOpen(route);
   }
@@ -192,7 +199,7 @@ export class AppComponent implements OnInit, OnDestroy {
   /** Sections a member may open (Members > Section access). Unknown yet (null): everything. */
   myModules: Set<string> | null = null;
   private readonly ROUTE_MODULE: Partial<Record<string, string>> = {
-    products: 'products', leads: 'leads', emails: 'mail', social: 'social', businesses: 'campaigns', appointments: 'appointments', voice: 'voice'
+    products: 'products', leads: 'leads', emails: 'mail', 'email-campaigns': 'mail', social: 'social', businesses: 'campaigns', appointments: 'appointments', voice: 'voice'
   };
 
   hasModule(key: string): boolean {
@@ -210,11 +217,14 @@ export class AppComponent implements OnInit, OnDestroy {
     this.socialLibraryStatus = null;
     this.showPlaybooks = false;
     if (route === 'drafts') { route = 'emails'; mailSection = 'drafts'; }
+    // Mail Center and Email Campaigns are two menus of one screen: a section opens under its own menu.
+    if (route === 'email-campaigns' && mailSection === 'overview') mailSection = 'campaigns';
+    if (route === 'emails' || route === 'email-campaigns') route = menuOf(mailSection) === 'campaigns' ? 'email-campaigns' : 'emails';
     if (!this.canOpen(route)) {
       this.showToast('You do not have access to that section. Ask a workspace Owner or Admin.');
       route = 'dashboard';
     }
-    if (route === 'emails') this.mailSection = mailSection;
+    if (route === 'emails' || route === 'email-campaigns') this.mailSection = mailSection;
     if (route === 'crm') { this.crmSection = crmSection; this.crmResetKey++; }
     this.currentRoute = route;
     this.mobileNavOpen = false;
@@ -945,6 +955,13 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   /** Deep links from the Command Center into a module (and Social hub section). */
+  /** A Mail Center tab was chosen: it opens under its own menu (Mail Center or Email Campaigns). */
+  onMailSection(section: MailSection): void {
+    const route = menuOf(section) === 'campaigns' ? 'email-campaigns' : 'emails';
+    if (route !== this.currentRoute) { this.navigate(route, section); return; }
+    this.mailSection = section;
+  }
+
   onDashboardNavigate(nav: DashboardNavigation): void {
     if (nav.route === 'emails' && nav.mailSection) { this.navigate('emails', nav.mailSection as MailSection); return; }
     this.navigate(nav.route);

@@ -40,7 +40,7 @@
 
   <!-- Loading skeleton -->
   <ng-container *ngIf="loading && !data">
-    <div class="kpi-grid"><div class="kpi skeleton" *ngFor="let i of [1,2,3,4,5,6,7]"></div></div>
+    <div class="kpi-grid"><div class="kpi skeleton" *ngFor="let i of [1,2,3,4,5,6]"></div></div>
     <div class="grid-2"><div class="card skeleton tall"></div><div class="card skeleton tall"></div></div>
   </ng-container>
 
@@ -50,8 +50,9 @@
       <button type="button" class="ov-tile" *ngIf="o.leads" (click)="go({ route: 'leads' })">
         <span class="ov-icon" aria-hidden="true">🎯</span>
         <span class="ov-label">Leads</span>
-        <b class="ov-value">{{ num(o.leads.newInPeriod) }} <small>new</small></b>
-        <span class="ov-sub">{{ num(o.leads.open) }} open · {{ num(o.leads.won) }} won · {{ num(o.leads.lost) }} lost</span>
+        <b class="ov-value">{{ num(o.leads.newInPeriod) }} <small>new</small>
+          <span class="delta" *ngIf="data.kpis.leads?.change" [ngClass]="changeClass(data.kpis.leads.change)">{{ changeText(data.kpis.leads.change) }}</span></b>
+        <span class="ov-sub">{{ num(o.leads.open) }} open · {{ num(o.leads.won) }} won · {{ num(o.leads.lost) }} lost{{ data.kpis.leads?.fromSocial ? ' · ' + data.kpis.leads.fromSocial + ' from social' : '' }}</span>
       </button>
       <button type="button" class="ov-tile" *ngIf="o.followups" [class.alert]="o.followups.overdue > 0" (click)="go({ route: 'leads' })">
         <span class="ov-icon" aria-hidden="true">⏰</span>
@@ -59,11 +60,11 @@
         <b class="ov-value">{{ num(o.followups.overdue) }} <small>overdue</small></b>
         <span class="ov-sub">{{ num(o.followups.next24h) }} due in the next 24 h</span>
       </button>
-      <button type="button" class="ov-tile" *ngIf="o.email" (click)="go({ route: 'emails', mailSection: 'campaigns' })">
+      <button type="button" class="ov-tile" *ngIf="o.email" (click)="scrollTo('dash-email')">
         <span class="ov-icon" aria-hidden="true">✉️</span>
         <span class="ov-label">Email</span>
         <b class="ov-value">{{ num(o.email.emailsSent) }} <small>sent</small></b>
-        <span class="ov-sub">{{ num(o.email.campaignsSent) }} campaign{{ o.email.campaignsSent === 1 ? '' : 's' }} · {{ rate(o.email.openRate) }} opened · {{ rate(o.email.clickRate) }} clicked</span>
+        <span class="ov-sub">{{ num(o.email.campaignsSent) }} campaign{{ o.email.campaignsSent === 1 ? '' : 's' }}{{ o.email.openRate !== null ? ' · ' + rate(o.email.openRate) + ' opened' : '' }}{{ o.email.replied ? ' · ' + num(o.email.replied) + ' replied' : '' }}</span>
       </button>
       <button type="button" class="ov-tile" *ngIf="o.social" (click)="go({ route: 'social', section: 'campaigns' })">
         <span class="ov-icon" aria-hidden="true">📣</span>
@@ -133,14 +134,6 @@
         <span class="kpi-foot">
           <span class="delta" *ngIf="data.kpis.clicks.change" [ngClass]="changeClass(data.kpis.clicks.change)">{{ changeText(data.kpis.clicks.change) }}</span>
           <span class="muted">{{ coverage(data.kpis.clicks) }}</span>
-        </span>
-      </button>
-      <button class="kpi" (click)="go({ route: 'leads' })">
-        <span class="kpi-label">Leads generated</span>
-        <span class="kpi-value">{{ num(data.kpis.leads.value) }}</span>
-        <span class="kpi-foot">
-          <span class="delta" *ngIf="data.kpis.leads.change" [ngClass]="changeClass(data.kpis.leads.change)">{{ changeText(data.kpis.leads.change) }}</span>
-          <span class="muted">{{ data.kpis.leads.fromSocial }} from social</span>
         </span>
       </button>
     </div>
@@ -232,8 +225,11 @@
     <!-- Email campaigns (Mail Center): sent in the period, with their results -->
     <section class="card email-card" id="dash-email" *ngIf="data.emailCampaigns as em">
       <header class="card-head">
-        <div><h3>✉️ Email campaigns</h3><p class="muted small">Sent in this period from Mail Center. Open and click rates are of delivered emails.</p></div>
-        <button class="btn-sm ghost" (click)="go({ route: 'emails', mailSection: 'campaigns' })">Mail Center campaigns →</button>
+        <div><h3>✉️ Email campaigns</h3><p class="muted small">Every email campaign sent in this period: Mail Center campaigns, AI Campaigns and Product Emails. Open and click rates are of delivered emails, where they are tracked.</p></div>
+        <div class="em-links">
+          <button class="btn-sm ghost" *ngIf="em.kinds.mail" (click)="go({ route: 'emails', mailSection: 'campaigns' })">Mail campaigns →</button>
+          <button class="btn-sm ghost" *ngIf="em.kinds.product" (click)="go({ route: 'emails', mailSection: 'product-emails' })">Product Emails →</button>
+        </div>
       </header>
       <div class="em-kpis">
         <div class="em-kpi"><span>Campaigns sent</span><b>{{ num(em.totals.campaignsSent) }}</b></div>
@@ -242,23 +238,25 @@
         <div class="em-kpi"><span>Opened</span><b>{{ rate(em.totals.openRate) }}</b><small class="muted">{{ num(em.totals.opened) }}</small></div>
         <div class="em-kpi"><span>Clicked</span><b>{{ rate(em.totals.clickRate) }}</b><small class="muted">{{ num(em.totals.clicked) }}</small></div>
         <div class="em-kpi"><span>Bounced</span><b [class.warn-text]="(em.totals.bounceRate || 0) > 5">{{ rate(em.totals.bounceRate) }}</b><small class="muted">{{ num(em.totals.bounced) }}</small></div>
+        <div class="em-kpi"><span>Replied</span><b>{{ rate(em.totals.replyRate) }}</b><small class="muted">{{ num(em.totals.replied) }}</small></div>
         <div class="em-kpi"><span>Unsubscribed</span><b>{{ num(em.totals.unsubscribed) }}</b></div>
       </div>
       <div class="em-stages muted small">
-        All campaigns: <span>📝 {{ em.byStage.draft }} draft{{ em.byStage.draft === 1 ? '' : 's' }}</span><span>📤 {{ em.byStage.sending }} sending</span>
+        All email campaigns: <span>📝 {{ em.byStage.draft }} draft{{ em.byStage.draft === 1 ? '' : 's' }}</span><span>📤 {{ em.byStage.sending }} running or paused</span>
         <span>✅ {{ em.byStage.sent }} sent</span><span *ngIf="em.byStage.failed" class="warn-text">⚠ {{ em.byStage.failed }} failed</span>
       </div>
       <div class="table-wrap" *ngIf="em.campaigns.length; else noEmail">
         <table>
-          <thead><tr><th>Campaign</th><th>Sent</th><th class="r">Emails</th><th class="r">Delivered</th><th class="r">Opened</th><th class="r">Clicked</th><th class="r">Bounced</th><th class="r">Unsubscribed</th></tr></thead>
+          <thead><tr><th>Campaign</th><th>Last sent</th><th class="r">Emails</th><th class="r">Delivered</th><th class="r">Opened</th><th class="r">Clicked</th><th class="r">Replied</th><th class="r">Bounced</th><th class="r">Unsubscribed</th></tr></thead>
           <tbody>
-            <tr *ngFor="let c of em.campaigns" class="clickable" (click)="go({ route: 'emails', mailSection: 'campaigns' })">
-              <td><b>{{ c.name }}</b><div class="muted small" *ngIf="c.subject">{{ c.subject }}</div></td>
+            <tr *ngFor="let c of em.campaigns" [class.clickable]="c.kind !== 'ai'" (click)="openEmailCampaign(c)">
+              <td><span class="em-kind" [attr.data-kind]="c.kind">{{ kindLabel(c.kind) }}</span> <b>{{ c.name }}</b><div class="muted small" *ngIf="c.subject">{{ c.subject }}</div></td>
               <td>{{ c.sentAt ? (c.sentAt | date:'MMM d, h:mm a') : '—' }}</td>
               <td class="r">{{ num(c.sent) }}</td>
-              <td class="r">{{ c.hasReport ? num(c.delivered) : '—' }}</td>
-              <td class="r">{{ c.hasReport ? rate(c.openRate) : '—' }}</td>
-              <td class="r">{{ c.hasReport ? rate(c.clickRate) : '—' }}</td>
+              <td class="r">{{ c.hasReport && c.delivered !== null ? num(c.delivered) : '—' }}</td>
+              <td class="r" [title]="c.tracked ? '' : 'Not tracked for these emails'">{{ c.tracked ? rate(c.openRate) : '—' }}</td>
+              <td class="r" [title]="c.tracked ? '' : 'Not tracked for these emails'">{{ c.tracked ? rate(c.clickRate) : '—' }}</td>
+              <td class="r">{{ c.replied === null ? '—' : num(c.replied) }}</td>
               <td class="r">{{ c.hasReport ? num(c.bounced) : '—' }}</td>
               <td class="r">{{ c.hasReport ? num(c.unsubscribed) : '—' }}</td>
             </tr>

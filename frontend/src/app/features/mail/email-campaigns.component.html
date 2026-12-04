@@ -5,7 +5,7 @@
       <p class="mx-desc">{{ view === 'lists' ? 'Manage the mailing lists your campaigns are sent to.' : 'Write an email, choose who gets it, approve it, then send it with Amazon SES.' }}</p>
     </div>
     <div class="mx-actions">
-      <span class="ec-status-chip" [class.ok]="sendReady" [class.warn]="delivery && !sendReady" title="Campaigns are sent with Amazon SES (Mail Settings → Campaigns)"><span class="ec-status-dot" aria-hidden="true"></span>{{ !delivery ? 'Checking…' : sendReady ? 'Amazon SES' : 'Amazon SES not set up' }}</span>
+      <span class="ec-status-chip" [class.ok]="sendReady" [class.warn]="delivery && !sendReady" title="Campaigns are sent with Amazon SES (Email Campaigns → Settings → Amazon SES)"><span class="ec-status-dot" aria-hidden="true"></span>{{ !delivery ? 'Checking…' : sendReady ? 'Amazon SES' : 'Amazon SES not set up' }}</span>
       <div class="ec-create" *ngIf="canCompose && view === 'campaigns'">
         <button class="btn btn-primary btn-sm" (click)="toggleCreateMenu($event)" [attr.aria-expanded]="showCreateMenu" aria-haspopup="menu" [disabled]="busy === 'create'">
           <app-icon name="plus" [size]="15"></app-icon>{{ busy === 'create' ? 'Creating…' : 'New Campaign' }}<app-icon name="chevron-down" [size]="14"></app-icon>
@@ -23,7 +23,7 @@
 
   <div class="mx-callout warn ec-setup-callout" *ngIf="delivery && !sendReady" role="status">
     <app-icon name="info" [size]="16"></app-icon>
-    <span>You can write and approve campaigns now. To send them, Amazon SES must be set up{{ canConfigure ? ' in Mail Settings → Campaigns' : ' by an Owner or Admin' }}.</span>
+    <span>You can write and approve campaigns now. To send them, Amazon SES must be set up{{ canConfigure ? ' in Email Campaigns → Settings → Amazon SES' : ' by an Owner or Admin' }}.</span>
     <button *ngIf="canConfigure" type="button" class="btn btn-secondary btn-sm" (click)="openSettings.emit()">Set up Amazon SES</button>
   </div>
   <div class="note error" *ngIf="error" role="alert">{{ error }}</div>
@@ -296,7 +296,7 @@
           <button *ngIf="editable && dirty" class="btn btn-secondary btn-sm" (click)="save()" [disabled]="busy === 'save'"><app-icon name="save" [size]="15"></app-icon>Save changes</button>
           <button *ngIf="canSend && selected.status === 'draft'" class="btn btn-primary btn-sm" (click)="approve()" [disabled]="busy === 'approve' || dirty" [title]="dirty ? 'Save your changes first' : ''"><app-icon name="check" [size]="15"></app-icon>Approve</button>
           <button *ngIf="canSend && selected.approved && (selected.status === 'approved' || selected.status === 'failed')" class="btn btn-primary btn-sm" (click)="send()" [disabled]="busy === 'send' || !sendReady || dirty"
-                  [title]="!sendReady ? 'Set up Amazon SES first (Mail Settings → Campaigns)' : dirty ? 'Save your changes first' : ''"><app-icon name="send" [size]="15"></app-icon>{{ selected.status === 'failed' && selected.provider === 'ses' ? 'Continue sending…' : 'Send with Amazon SES…' }}</button>
+                  [title]="!sendReady ? 'Set up Amazon SES first (Email Campaigns → Settings → Amazon SES)' : dirty ? 'Save your changes first' : ''"><app-icon name="send" [size]="15"></app-icon>{{ selected.status === 'failed' && selected.provider === 'ses' ? 'Continue sending…' : 'Send with Amazon SES…' }}</button>
         </ng-container>
       </footer>
       </div>

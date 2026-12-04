@@ -14,6 +14,20 @@ describe('App shell: Mail Center navigation', () => {
     expect(items.some(i => i.label === 'Mail Drafts' || (i.route as string) === 'drafts')).toBeFalse();
   });
 
+  it('Mail Center and Email Campaigns are two menus; a campaign section always opens under Email Campaigns', () => {
+    const items = app.navGroups.flatMap(g => g.items).map(i => i.label);
+    expect(items).toContain('Mail Center');
+    expect(items).toContain('Email Campaigns');
+    app.navigate('email-campaigns');
+    expect([app.currentRoute, app.mailSection]).toEqual(['email-campaigns', 'campaigns']);
+    app.navigate('emails', 'deliverability');
+    expect([app.currentRoute, app.mailSection]).toEqual(['email-campaigns', 'deliverability'], 'a link to a campaign section from anywhere');
+    app.onMailSection('inbox');
+    expect([app.currentRoute, app.mailSection]).toEqual(['emails', 'inbox'], 'a mail section chosen inside opens under Mail Center');
+    app.onMailSection('sent');
+    expect([app.currentRoute, app.mailSection]).toEqual(['emails', 'sent']);
+  });
+
   it('the former Mail Drafts route opens Mail Center on Drafts', () => {
     app.navigate('drafts');
     expect(app.currentRoute).toBe('emails');

@@ -1,10 +1,10 @@
 <section class="mc" aria-labelledby="mc-title">
   <!-- The app bar already shows the page title; this toolbar names the open section and holds the main actions. -->
   <header class="mc-head">
-    <h2 id="mc-title" class="sr-only">Mail Center</h2>
+    <h2 id="mc-title" class="sr-only">{{ menuTitle }}</h2>
     <nav class="mc-crumbs" aria-label="Breadcrumb">
-      <button type="button" class="mc-crumb" (click)="go('overview')" [attr.aria-current]="active === 'overview' ? 'page' : null">Mail Center</button>
-      <ng-container *ngIf="active !== 'overview'">
+      <button type="button" class="mc-crumb" (click)="go(home)" [attr.aria-current]="active === home ? 'page' : null">{{ menuTitle }}</button>
+      <ng-container *ngIf="active !== home">
         <span class="mc-crumb-sep" aria-hidden="true">›</span>
         <span class="mc-crumb current" aria-current="page">{{ activeLabel }}</span>
       </ng-container>
@@ -30,7 +30,7 @@
     </div>
   </header>
 
-  <div class="mc-tabs" role="tablist" aria-label="Mail Center sections">
+  <div class="mc-tabs" role="tablist" [attr.aria-label]="menuTitle + ' sections'">
     <ng-container *ngFor="let s of sections; let i = index">
     <span class="mc-divider" *ngIf="i > 0 && sections[i - 1].group !== s.group" aria-hidden="true"></span>
     <button type="button" role="tab" [id]="'mc-tab-' + s.key" [class.on]="active === s.key"
@@ -127,9 +127,9 @@
 
       <app-product-emails *ngSwitchCase="'product-emails'" (toast)="toast.emit($event)"></app-product-emails>
 
-      <app-email-campaigns *ngSwitchCase="'campaigns'" (openSettings)="settingsTab = 'campaigns'; go('settings')" (createTemplate)="templateStartNew = true; go('templates')" [startTemplate]="campaignStartTemplate" (toast)="toast.emit($event)"></app-email-campaigns>
+      <app-email-campaigns *ngSwitchCase="'campaigns'" (openSettings)="settingsTab = 'campaigns'; go('campaign-settings')" (createTemplate)="templateStartNew = true; go('templates')" [startTemplate]="campaignStartTemplate" (toast)="toast.emit($event)"></app-email-campaigns>
 
-      <app-deliverability *ngSwitchCase="'deliverability'" [canConfigure]="canConfigure" (openSettings)="settingsTab = 'campaigns'; go('settings')"></app-deliverability>
+      <app-deliverability *ngSwitchCase="'deliverability'" [canConfigure]="canConfigure" (openSettings)="settingsTab = 'campaigns'; go('campaign-settings')"></app-deliverability>
 
       <app-email-templates *ngSwitchCase="'templates'" [startNew]="templateStartNew" (toast)="toast.emit($event)" (use)="templateUse.emit($event)"></app-email-templates>
 
@@ -137,7 +137,8 @@
       <app-mail-logs *ngSwitchCase="'logs'" [canViewAudit]="!!caps?.has('mail.configure')" (openSection)="go($any($event))"></app-mail-logs>
 
       <!-- All mail settings: mailbox connection, marketing approval, tracking, Amazon SES. -->
-      <app-mail-settings *ngSwitchCase="'settings'" [initialTab]="settingsTab" (toast)="toast.emit($event)" (changed)="settingsChanged.emit()" (openSection)="go($any($event))"></app-mail-settings>
+      <app-mail-settings *ngSwitchCase="'settings'" scope="mail" [initialTab]="settingsTab" (toast)="toast.emit($event)" (changed)="settingsChanged.emit()" (openSection)="go($any($event))"></app-mail-settings>
+      <app-mail-settings *ngSwitchCase="'campaign-settings'" scope="campaigns" [initialTab]="settingsTab" (toast)="toast.emit($event)" (changed)="settingsChanged.emit()" (openSection)="go($any($event))"></app-mail-settings>
     </ng-container>
   </div>
 </section>

@@ -51,7 +51,7 @@ describe('MarketingDeliveryComponent', () => {
   it('a ZeptoMail-only workspace is told to add an SMTP mailbox (no approve button)', () => {
     init({ allowed: false, code: 'MARKETING_PROVIDER_BLOCKED', reason: 'Marketing emails cannot be sent through ZeptoMail.', provider: 'zeptomail', approvedAt: null }, ['mail.configure']);
     expect(button('Approve for marketing')).toBeUndefined();
-    expect(el().textContent).toContain('Enter your own SMTP mailbox above and save');
+    expect(el().textContent).toContain('Add your own SMTP mailbox in Mail Center → Settings → Sending');
   });
 
   it('an approved mailbox can be withdrawn after confirming', () => {

@@ -685,3 +685,24 @@ test('drill-down: the records behind each figure add up to the dashboard, for th
   assert.equal((await d(`kind=calls&userId=${A.userId}`, Other)).status, 404, 'not in their workspace');
   assert.equal((await d('kind=calls', Other)).data.total, 0);
 });
+
+test('team performance includes the Scheduler (events held, no-shows) and customer support (tickets resolved, open) for each person', async () => {
+  const { run } = h.db();
+  const W = await h.createWorkspace({ name: 'Perf sections' });
+  const M = await h.addMember(W.workspaceId, 'Member');
+  const ago = "UTC_TIMESTAMP() - INTERVAL 2 HOUR";
+  for (const [type, status] of [['demo', 'completed'], ['meeting', 'completed'], ['demo', 'no_show'], ['call', 'cancelled']]) {
+    await run(`INSERT INTO scheduler_events (workspace_id, title, event_type, start_at, end_at, status, assigned_user_id, created_by, created_at, updated_at)
+      VALUES (?, 'E', ?, ${ago}, ${ago} + INTERVAL 30 MINUTE, ?, ?, ?, UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [W.workspaceId, type, status, M.userId, W.userId]);
+  }
+  const co = (await run('INSERT INTO crm_companies (name, created_at) VALUES (?, UTC_TIMESTAMP())', [`Perf Cust ${Date.now()}`])).lastID;
+  await run(`INSERT INTO crm_support_tickets (subject, company_id, priority, status, assigned_to, created_at, updated_at) VALUES
+    ('A', ?, 'High', 'Open', ?, ${ago}, ${ago}), ('B', ?, 'Medium', 'Resolved', ?, UTC_TIMESTAMP() - INTERVAL 5 HOUR, ${ago})`, [co, M.userId, co, M.userId]);
+  const r = await h.api('GET', '/api/v1/performance?range=7', { token: W.token });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const rows = r.data.rows || r.data.members || r.data.staff || [];
+  const row = rows.find(x => x.userId === M.userId);
+  assert.ok(row, JSON.stringify(Object.keys(r.data)));
+  assert.deepEqual([row.scheduler.events, row.scheduler.completed, row.scheduler.noShows, row.scheduler.cancelled, row.scheduler.demos, row.scheduler.completionRate], [4, 2, 1, 1, 2, 66.7]);
+  assert.deepEqual([row.support.resolved, row.support.openNow, row.support.highPriorityOpen, row.support.avgResolveHours], [1, 1, 1, 3]);
+});

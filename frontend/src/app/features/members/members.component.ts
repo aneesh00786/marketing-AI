@@ -149,7 +149,7 @@ export class MembersComponent implements OnInit {
     if (g === 'role') return `Included in the ${m.role} role.`;
     const perf: Record<string, string> = {
       'leads.email': 'Email a lead from the Leads page (their own address), without Mail Center. Opt-outs and the unsubscribe link apply as usual.',
-      'mail.configure': 'Open Mail Center → Settings and change the mailbox, marketing approval, tracking and Amazon SES settings. Also opens the Compose send report.',
+      'mail.configure': 'Open the Settings of Mail Center (mailbox: sending and replies) and of Email Campaigns (marketing approval, tracking and Amazon SES). Also opens the Compose send report.',
       'mail.view_all': "See everyone's drafts, sent emails, replies and campaigns in Mail Center, and approve them. Without it, people see only their own mail.",
       'performance.view_team': 'See every member in Team Performance and their individual pages, not only their own.',
       'performance.manage_targets': 'Set and change staff targets (per person or role).',

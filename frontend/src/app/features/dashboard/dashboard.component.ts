@@ -199,6 +199,15 @@ export class DashboardComponent implements OnInit {
   }
 
   // ---------- Navigation ----------
+  kindLabel(k: string): string { return ({ mail: 'Mail', ai: 'AI Campaign', product: 'Product emails' } as any)[k] || k; }
+  /** Each kind of email campaign opens where it lives. */
+  openEmailCampaign(c: any): void {
+    // AI Campaigns are no longer in the menu: their past sends are shown here only.
+    if (c.kind === 'ai') return;
+    this.go({ route: 'emails', mailSection: c.kind === 'product' ? 'product-emails' : 'campaigns' });
+  }
+  scrollTo(id: string): void { try { document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch { /* no DOM */ } }
+
   /** A percentage for display (null: not available). */
   rate(v: number | null | undefined): string { return v === null || v === undefined ? '—' : `${v}%`; }
 

@@ -69,9 +69,10 @@ describe('MailCenterComponent', () => {
   const tab = (label: string) => tabs().find(t => t.textContent!.trim().startsWith(label))!;
   const button = (text: string) => Array.from(el().querySelectorAll('button')).find(b => b.textContent!.includes(text)) as HTMLButtonElement;
 
-  function init(opts: { caps?: string[] | null; productEmails?: boolean; drafts?: any[]; section?: any; unread?: number } = {}): void {
+  function init(opts: { caps?: string[] | null; productEmails?: boolean; drafts?: any[]; section?: any; unread?: number; menu?: 'mail' | 'campaigns' } = {}): void {
     fixture = TestBed.createComponent(MailCenterComponent);
     comp = fixture.componentInstance;
+    if (opts.menu) comp.menu = opts.menu;
     comp.productEmailsEnabled = !!opts.productEmails;
     comp.drafts = opts.drafts ?? [];
     comp.draftsState = 'ready';
@@ -102,11 +103,16 @@ describe('MailCenterComponent', () => {
     http.verify();
   });
 
-  it('shows one set of sections; Product Emails only while its feature is on', () => {
+  it('two menus: Mail Center (mail, logs, settings) and Email Campaigns (campaigns, product emails, deliverability, templates); Product Emails only while its feature is on', () => {
     init();
-    expect(tabs().map(t => t.textContent!.trim().replace(/\s*\d+$/, ''))).toEqual(['Overview', 'Inbox', 'Sent Mail', 'Drafts', 'Approvals', 'Campaigns', 'Deliverability', 'Email Templates', 'Logs', 'Settings']);
+    expect(tabs().map(t => t.textContent!.trim().replace(/\s*\d+$/, ''))).toEqual(['Overview', 'Inbox', 'Sent Mail', 'Drafts', 'Approvals', 'Logs', 'Settings']);
     fixture.destroy();
-    init({ productEmails: true });
+    init({ menu: 'campaigns' });
+    expect(tabs().map(t => t.textContent!.trim().replace(/\s*\d+$/, ''))).toEqual(['Campaigns', 'Deliverability', 'Email Templates', 'Settings']);
+    expect(comp.active).toBe('campaigns', 'Email Campaigns opens on Campaigns');
+    expect(el().querySelector('.mc-crumbs')!.textContent!.trim()).toBe('Email Campaigns');
+    fixture.destroy();
+    init({ menu: 'campaigns', productEmails: true });
     expect(tab('Product Emails')).toBeTruthy();
   });
 
@@ -120,8 +126,8 @@ describe('MailCenterComponent', () => {
     tab('Approvals').click();
     fixture.detectChanges();
     expect(el().querySelector('.stub-drafts')!.textContent).toBe('approvals', 'Approvals reuses the drafts component in its approvals view');
-    tab('Campaigns').click();
-    fixture.detectChanges();
+    fixture.destroy();
+    init({ menu: 'campaigns' });
     expect(el().querySelector('.stub-campaigns')).toBeTruthy();
     tab('Email Templates').click();
     fixture.detectChanges();
@@ -129,15 +135,13 @@ describe('MailCenterComponent', () => {
   });
 
   it('Campaigns → "New email template" opens Email Templates on a new template, once', () => {
-    init();
-    tab('Campaigns').click();
-    fixture.detectChanges();
+    init({ menu: 'campaigns' });
     fixture.debugElement.query(By.directive(CampaignsStub)).componentInstance.createTemplate.emit();
     fixture.detectChanges();
     expect(sections[sections.length - 1]).toBe('templates');
     const stub = () => fixture.debugElement.query(By.directive(TemplatesStub)).componentInstance as TemplatesStub;
     expect(stub().startNew).toBeTrue();
-    tab('Overview').click();
+    tab('Campaigns').click();
     fixture.detectChanges();
     tab('Email Templates').click();
     fixture.detectChanges();
@@ -146,7 +150,7 @@ describe('MailCenterComponent', () => {
 
   it('tabs follow the keyboard pattern: arrows, Home and End move and open; only the active tab is in the tab order', fakeAsync(() => {
     init();
-    expect(tabs().map(t => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+    expect(tabs().map(t => t.tabIndex)).toEqual([0, -1, -1, -1, -1, -1, -1]);
     tab('Overview').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     fixture.detectChanges();
     tick();
@@ -328,8 +332,11 @@ describe('MailCenterComponent', () => {
     http.expectOne(r => r.url.endsWith('/auth/me')).flush({ capabilities: ['mail.view', 'mail.compose'], mailTabs: ['campaigns'] });
     http.expectOne(r => r.url.endsWith('/emails/inbox/unread')).flush({ unread: 2 });
     fixture.detectChanges();
-    expect(tabs().map(t => t.textContent!.trim().replace(/\s*\d+$/, ''))).toEqual(['Overview', 'Sent Mail', 'Drafts', 'Approvals', 'Campaigns']);
+    expect(tabs().map(t => t.textContent!.trim().replace(/\s*\d+$/, ''))).toEqual(['Overview', 'Sent Mail', 'Drafts', 'Approvals']);
     expect(comp.active).toBe('overview');
+    comp.menu = 'campaigns';
+    fixture.detectChanges();
+    expect(tabs().map(t => t.textContent!.trim())).toEqual(['Campaigns'], 'only the campaign tab the member has');
     expect(comp.inboxUnread).withContext('no Inbox: no unread badge').toBeNull();
   });
 
@@ -356,14 +363,13 @@ describe('MailCenterComponent', () => {
     expect(changed).toBe(1);
     SettingsStub.last!.openSection.emit('campaigns');
     fixture.detectChanges();
-    expect(sections).toEqual(['settings', 'campaigns']);
-    expect(el().querySelector('.stub-campaigns')).toBeTruthy();
+    expect(sections).toEqual(['settings', 'campaigns'], 'the shell opens it under Email Campaigns');
   });
 
   it('tabs are grouped with icons, and the breadcrumb names the open section', () => {
     init({ drafts: [d(1, 'Draft'), d(2, 'Approved')], unread: 4 });
-    expect(el().querySelectorAll('.mc-divider').length).toBe(2);
-    expect(el().querySelectorAll('.mc-tabs [role=tab] app-icon').length).toBe(10);
+    expect(el().querySelectorAll('.mc-divider').length).toBe(1);
+    expect(el().querySelectorAll('.mc-tabs [role=tab] app-icon').length).toBe(7);
     expect(el().querySelector('.mc-crumbs')!.textContent!.trim()).toBe('Mail Center');
     tab('Sent Mail').click();
     fixture.detectChanges();

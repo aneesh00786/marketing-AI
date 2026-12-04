@@ -19,9 +19,9 @@ export const LINK_TAGS: LinkTag[] = [
   { key: 'viewinbrowser', label: 'View in browser link', tag: '$[LI:VIEWINBROWSER]$', text: 'View in browser', help: 'Opens this person\'s email as a web page' }
 ];
 
-/** Organization details filled in from Mail Settings → Campaigns. */
+/** Organization details filled in from Email Campaigns → Settings → Amazon SES. */
 export const INFO_TAGS: { key: string; label: string; tag: string; help: string }[] = [
-  { key: 'orgaddress', label: 'Your company address', tag: '$[HF:ORGADDRESS]$', help: 'Your business address (Mail Settings → Campaigns); often required by anti-spam law' }
+  { key: 'orgaddress', label: 'Your company address', tag: '$[HF:ORGADDRESS]$', help: 'Your business address (Email Campaigns → Settings → Amazon SES); often required by anti-spam law' }
 ];
 
 /** A default value cannot contain the characters that end or split a tag. */

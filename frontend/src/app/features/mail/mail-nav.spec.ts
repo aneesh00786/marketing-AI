@@ -22,13 +22,13 @@ describe('Mail Center navigation links', () => {
   });
 
   it('Product Emails is listed only while its feature is enabled', () => {
-    expect(visibleMailSections({ productEmails: false })).toEqual(['overview', 'inbox', 'sent', 'drafts', 'approvals', 'campaigns', 'deliverability', 'templates', 'logs', 'settings']);
+    expect(visibleMailSections({ productEmails: false })).toEqual(['overview', 'inbox', 'sent', 'drafts', 'approvals', 'campaigns', 'deliverability', 'templates', 'campaign-settings', 'logs', 'settings']);
     expect(visibleMailSections({ productEmails: true })).toContain('product-emails');
   });
 
   it('Inbox, Campaigns, Deliverability, Email Templates and Logs only when the member has that tab', () => {
     const keys = visibleMailSections({ productEmails: false, tabs: new Set(['campaigns', 'logs']) });
-    expect(keys).toEqual(['overview', 'sent', 'drafts', 'approvals', 'campaigns', 'logs', 'settings']);
+    expect(keys).toEqual(['overview', 'sent', 'drafts', 'approvals', 'campaigns', 'campaign-settings', 'logs', 'settings']);
     expect(visibleMailSections({ productEmails: false, tabs: null })).toContain('inbox');
   });
 

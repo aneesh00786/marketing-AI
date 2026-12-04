@@ -125,7 +125,7 @@ async function collect(W, s, e) {
     leadsNow, leadsCreated, assignedIn, leadUpdates, untouched,
     fuDue, fuOverdue, fuPending, calls, acts,
     oneToOne, batches, campCreated, campSent, social, posts, published, gens, discovery, programs, outreach,
-    wonIn, contactedIn
+    wonIn, contactedIn, events, tickets
   ] = await Promise.all([
     q(`SELECT owner_user_id u, COUNT(*) total, SUM(status = 'Won') won, SUM(status = 'Lost') lost FROM leads WHERE workspace_id = ? AND owner_user_id IS NOT NULL GROUP BY owner_user_id`, [W]),
     q(`SELECT created_by_user_id u, COUNT(*) total, SUM(lead_source = 'import') imported, SUM(lead_source = 'discovery') discovered
@@ -179,9 +179,20 @@ async function collect(W, s, e) {
          SELECT c.user_id u, c.lead_id lead_ref FROM crm_call_logs c WHERE c.lead_workspace_id = ? AND c.lead_id IS NOT NULL AND c.started_at BETWEEN ? AND ?
          UNION ALL SELECT a.performed_by, a.lead_id FROM lead_activities a WHERE a.workspace_id = ? AND a.activity_type IN ('meeting', 'call', 'email', 'whatsapp', 'sms') AND a.activity_at BETWEEN ? AND ?
          UNION ALL SELECT e.sent_by_user_id, l.id FROM emails e JOIN leads l ON l.workspace_id = e.workspace_id AND l.email IS NOT NULL AND l.email <> '' AND LOWER(TRIM(l.email)) = LOWER(TRIM(e.recipient_email))
-           WHERE e.workspace_id = ? AND e.status = 'Sent' AND e.sent_by_user_id IS NOT NULL AND e.sent_at BETWEEN ? AND ?) x WHERE x.u IS NOT NULL GROUP BY x.u`, [W, s, e, W, s, e, W, s, e])
+           WHERE e.workspace_id = ? AND e.status = 'Sent' AND e.sent_by_user_id IS NOT NULL AND e.sent_at BETWEEN ? AND ?) x WHERE x.u IS NOT NULL GROUP BY x.u`, [W, s, e, W, s, e, W, s, e]),
+    // Scheduler: events in the period, for the member they are assigned to (else whoever created them).
+    q(`SELECT COALESCE(assigned_user_id, created_by) u, COUNT(*) total, SUM(status = 'completed') done, SUM(status = 'no_show') no_show, SUM(status = 'cancelled') cancelled,
+         SUM(event_type = 'demo') demos, SUM(event_type IN ('meeting', 'appointment')) meetings, SUM(status = 'scheduled' AND end_at < UTC_TIMESTAMP()) unmarked
+       FROM scheduler_events WHERE workspace_id = ? AND start_at BETWEEN ? AND ? GROUP BY u`, [W, s, e]),
+    // CRM support tickets (shared across workspaces) assigned to each person: resolved in the period (marked Resolved or
+    // Closed then), open now, new in the period, and the average time to resolve (creation to that last update).
+    q(`SELECT assigned_to u, SUM(created_at BETWEEN ? AND ?) assigned_in, SUM(status NOT IN ('Resolved', 'Closed')) open_now,
+         SUM(status NOT IN ('Resolved', 'Closed') AND priority = 'High') high_open,
+         SUM(status IN ('Resolved', 'Closed') AND updated_at BETWEEN ? AND ?) resolved,
+         AVG(CASE WHEN status IN ('Resolved', 'Closed') AND updated_at BETWEEN ? AND ? THEN TIMESTAMPDIFF(MINUTE, created_at, updated_at) END) resolve_minutes
+       FROM crm_support_tickets WHERE assigned_to IS NOT NULL GROUP BY assigned_to`, [s, e, s, e, s, e])
   ]);
-  return { leadsNow, leadsCreated, assignedIn, leadUpdates, untouched, fuDue, fuOverdue, fuPending, calls, acts, oneToOne, batches, campCreated, campSent, social, posts, published, gens, discovery, programs, outreach, wonIn, contactedIn };
+  return { leadsNow, leadsCreated, assignedIn, leadUpdates, untouched, fuDue, fuOverdue, fuPending, calls, acts, oneToOne, batches, campCreated, campSent, social, posts, published, gens, discovery, programs, outreach, wonIn, contactedIn, events, tickets };
 }
 
 /**
@@ -281,6 +292,19 @@ function rowFor(member, d, fc) {
       campaignOpened: n(camp.get(member.id)?.opened), campaignClicked: n(camp.get(member.id)?.clicked)
     },
     social: { campaigns: g(byUser(d.social)), posts: g(byUser(d.posts)), published: g(byUser(d.published)), aiGenerations: g(byUser(d.gens)) },
+    scheduler: (() => {
+      const ev = byUser(d.events || []);
+      const total = g(ev); const done = g(ev, 'done'); const noShow = g(ev, 'no_show');
+      return { events: total, completed: done, noShows: noShow, cancelled: g(ev, 'cancelled'), demos: g(ev, 'demos'), meetings: g(ev, 'meetings'), notMarked: g(ev, 'unmarked'),
+        // Held out of those that were due to happen (completed or no-show).
+        completionRate: done + noShow ? Math.round((done / (done + noShow)) * 1000) / 10 : null };
+    })(),
+    support: (() => {
+      const tk = byUser(d.tickets || []);
+      const mins = tk.get(member.id)?.resolve_minutes;
+      return { resolved: g(tk, 'resolved'), openNow: g(tk, 'open_now'), highPriorityOpen: g(tk, 'high_open'), assignedInPeriod: g(tk, 'assigned_in'),
+        avgResolveHours: mins == null ? null : Math.round(Number(mins) / 6) / 10 };
+    })(),
     other: { discoverySearches: g(byUser(d.discovery)), aiCampaignPrograms: g(byUser(d.programs)), outreachSequences: g(byUser(d.outreach)) }
   };
 }
@@ -336,8 +360,11 @@ function totals(rows) {
     calls: { made: sum('calls.made'), answered: sum('calls.answered'), missed: sum('calls.missed'), talkMinutes: Math.round(sum('calls.talkMinutes') * 10) / 10 },
     activities: { total: sum('activities.total'), notes: sum('activities.notes'), meetings: sum('activities.meetings') },
     emails: { openTracked: sum('emails.openTracked'), campaignDelivered: sum('emails.campaignDelivered'), sent: sum('emails.sent'), productEmails: sum('emails.productEmails'), delivered: sum('emails.delivered'), opened: sum('emails.opened'), clicked: sum('emails.clicked'), campaignsSent: sum('emails.campaignsSent'), campaignRecipients: sum('emails.campaignRecipients'), campaignOpened: sum('emails.campaignOpened'), campaignClicked: sum('emails.campaignClicked') },
-    social: { posts: sum('social.posts'), published: sum('social.published'), campaigns: sum('social.campaigns') }
+    social: { posts: sum('social.posts'), published: sum('social.published'), campaigns: sum('social.campaigns') },
+    scheduler: { events: sum('scheduler.events'), completed: sum('scheduler.completed'), noShows: sum('scheduler.noShows'), cancelled: sum('scheduler.cancelled'), demos: sum('scheduler.demos') },
+    support: { resolved: sum('support.resolved'), openNow: sum('support.openNow'), highPriorityOpen: sum('support.highPriorityOpen'), assignedInPeriod: sum('support.assignedInPeriod') }
   };
+  t.scheduler.completionRate = t.scheduler.completed + t.scheduler.noShows ? Math.round((t.scheduler.completed / (t.scheduler.completed + t.scheduler.noShows)) * 1000) / 10 : null;
   t.leads.conversionRate = t.leads.assigned ? Math.round((t.leads.won / t.leads.assigned) * 1000) / 10 : null;
   t.followups.onTimeRate = t.followups.completed ? Math.round((t.followups.onTime / t.followups.completed) * 1000) / 10 : null;
   t.calls.answerRate = t.calls.made ? Math.round((t.calls.answered / t.calls.made) * 1000) / 10 : null;

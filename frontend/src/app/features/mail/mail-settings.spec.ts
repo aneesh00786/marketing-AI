@@ -51,9 +51,9 @@ describe('MailSettingsComponent', () => {
   const tabs = () => Array.from(el().querySelectorAll('[role=tab]')) as HTMLButtonElement[];
   const openTab = (label: string) => { tabs().find(t => t.textContent!.trim() === label)!.click(); fixture.detectChanges(); };
 
-  it('each setting has its own tab: Sending, Replies, Marketing, Tracking, Campaigns; only the open one is shown', async () => {
+  it('each setting has its own tab: Sending, Replies, Marketing, Tracking, Amazon SES; only the open one is shown', async () => {
     init(r => r.flush({ config: CONFIG }));
-    expect(tabs().map(t => t.textContent!.trim())).toEqual(['Sending', 'Replies (IMAP)', 'Marketing email', 'Tracking & privacy', 'Campaigns']);
+    expect(tabs().map(t => t.textContent!.trim())).toEqual(['Sending', 'Replies (IMAP)', 'Marketing email', 'Tracking & privacy', 'Amazon SES']);
     expect(tabs()[0].getAttribute('aria-selected')).toBe('true');
     await fixture.whenStable();
     expect((el().querySelector('input[name=smtp_host]') as HTMLInputElement).value).toBe('smtp.acme.io');
@@ -123,9 +123,9 @@ describe('MailSettingsComponent', () => {
     expect(el().querySelector('.stub-marketing')).withContext('marketing status is still shown').toBeTruthy();
   });
 
-  it('the Campaigns tab holds the Amazon SES connection and links to Campaigns', () => {
+  it('the Amazon SES tab holds the campaign sending connection and links to Campaigns', () => {
     init(r => r.flush({ config: CONFIG }));
-    openTab('Campaigns');
+    openTab('Amazon SES');
     expect(el().querySelector('.stub-delivery')).toBeTruthy();
     const opened: string[] = [];
     comp.openSection.subscribe(s => opened.push(s));
@@ -142,5 +142,28 @@ describe('MailSettingsComponent', () => {
     fixture.detectChanges();
     expect(comp.tab).toBe('campaigns');
     expect(el().querySelector('.stub-delivery')).toBeTruthy();
+  });
+
+  it('shown in two places: Mail Center → Settings has the mailbox tabs; Email Campaigns → Settings has marketing, tracking and Amazon SES', () => {
+    fixture = TestBed.createComponent(MailSettingsComponent);
+    comp = fixture.componentInstance;
+    comp.scope = 'mail';
+    fixture.detectChanges();
+    http.expectOne(r => r.url.endsWith('/mail/config') && r.method === 'GET').flush({ config: CONFIG });
+    fixture.detectChanges();
+    expect(tabs().map(t => t.textContent!.trim())).toEqual(['Sending', 'Replies (IMAP)']);
+    const opened: string[] = [];
+    comp.openSection.subscribe(s => opened.push(s));
+    comp.select('marketing');
+    expect(opened).toEqual(['campaign-settings'], 'Marketing email is under Email Campaigns → Settings');
+    fixture.destroy();
+    fixture = TestBed.createComponent(MailSettingsComponent);
+    comp = fixture.componentInstance;
+    comp.scope = 'campaigns';
+    fixture.detectChanges();
+    http.expectOne(r => r.url.endsWith('/mail/config') && r.method === 'GET').flush({ config: CONFIG });
+    fixture.detectChanges();
+    expect(tabs().map(t => t.textContent!.trim())).toEqual(['Marketing email', 'Tracking & privacy', 'Amazon SES']);
+    expect(comp.tab).toBe('marketing');
   });
 });

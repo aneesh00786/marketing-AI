@@ -1,12 +1,12 @@
 <section class="ms" aria-labelledby="ms-title">
   <header class="ms-head mx-head">
     <div>
-      <h2 id="ms-title">Mail settings</h2>
-      <p class="mx-desc">Everything that decides how this workspace sends and tracks email. Changes apply to emails sent from now on.</p>
+      <h2 id="ms-title">{{ heading }}</h2>
+      <p class="mx-desc">{{ intro }}</p>
     </div>
   </header>
 
-  <div class="ms-tabs mx-subtabs" role="tablist" aria-label="Mail settings" (keydown)="onTabKey($event)">
+  <div class="ms-tabs mx-subtabs" role="tablist" [attr.aria-label]="heading" (keydown)="onTabKey($event)">
     <button *ngFor="let t of tabs" type="button" role="tab" [id]="'ms-tab-' + t.id" [attr.aria-controls]="'ms-panel-' + t.id"
       [attr.aria-selected]="tab === t.id" [tabindex]="tab === t.id ? 0 : -1" [class.on]="tab === t.id" (click)="select(t.id)">
       {{ t.label }}
@@ -49,7 +49,7 @@
               </select>
             </label>
             <p class="hint" *ngIf="isZepto">ZeptoMail sends transactional and direct emails. Marketing email (Mail Drafts, marketing Compose, AI Campaigns sequences, Product Emails) needs your own SMTP mailbox instead.</p>
-            <p class="hint" *ngIf="!isZepto">Your own mailbox can send every kind of email. Marketing email also needs approval in the <button type="button" class="link-btn" (click)="select('marketing')">Marketing email</button> tab.</p>
+            <p class="hint" *ngIf="!isZepto">Your own mailbox can send every kind of email. Marketing email also needs approval in <button type="button" class="link-btn" (click)="select('marketing')">Email Campaigns → Settings → Marketing email</button>.</p>
             <div class="ms-grid three" *ngIf="!isZepto">
               <label>SMTP host <input class="hud-input" name="smtp_host" [(ngModel)]="config.smtp_host" placeholder="smtp.yourcompany.com" /></label>
               <label>Port <input class="hud-input" type="number" name="smtp_port" [(ngModel)]="config.smtp_port" placeholder="587" /></label>
