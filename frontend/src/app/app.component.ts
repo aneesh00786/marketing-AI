@@ -946,6 +946,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   /** Deep links from the Command Center into a module (and Social hub section). */
   onDashboardNavigate(nav: DashboardNavigation): void {
+    if (nav.route === 'emails' && nav.mailSection) { this.navigate('emails', nav.mailSection as MailSection); return; }
     this.navigate(nav.route);
     if (nav.route === 'social') {
       // Inputs are read when the hub is created during the next change detection.

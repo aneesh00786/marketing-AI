@@ -118,6 +118,162 @@ function compare(current, previous, hasPreviousData) {
   return { delta: Number((current - previous).toFixed(2)), pct: Number((((current - previous) / previous) * 100).toFixed(1)) };
 }
 
+/** Whether this person may see email campaigns (Mail Center → Campaigns): the same rules as that tab. */
+function canSeeEmailCampaigns(ctx) {
+  const auth = ctx?.auth;
+  if (!auth) return true;
+  if (auth.capabilities && !auth.capabilities.has('mail.view')) return false;
+  if (auth.modules && !auth.modules.has('mail')) return false;
+  if (auth.mailTabs && !auth.mailTabs.has('campaigns')) return false;
+  return true;
+}
+
+const pctOf = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null);
+const STAGE = { draft: 'draft', approved: 'draft', needs_review: 'draft', submitting: 'sending', sending: 'sending', submitted: 'sent', sent: 'sent', completed: 'sent', failed: 'failed', stopped: 'failed' };
+
+/** AI Campaigns (email outreach): the same rules as that section (module AI Campaigns + mail.view). */
+function canSeeAiCampaigns(ctx) {
+  const auth = ctx?.auth;
+  if (!auth) return true;
+  if (auth.capabilities && !auth.capabilities.has('mail.view')) return false;
+  return !auth.modules || auth.modules.has('campaigns');
+}
+/** Product Emails (Mail Center): Mail Center access with mail.view. */
+function canSeeProductEmails(ctx) {
+  const auth = ctx?.auth;
+  if (!auth) return true;
+  if (auth.capabilities && !auth.capabilities.has('mail.view')) return false;
+  return !auth.modules || auth.modules.has('mail');
+}
+
+const dbIso = v => (v instanceof Date ? v.toISOString() : (v ? new Date(String(v).replace(' ', 'T') + 'Z').toISOString() : null));
+const TRACK = `SUM(t.delivered_at IS NOT NULL) AS delivered, SUM(t.first_open_at IS NOT NULL) AS opened, SUM(t.first_click_at IS NOT NULL) AS clicked,
+  SUM(t.delivery_status = 'bounced') AS bounced, SUM(t.id IS NOT NULL) AS tracked`;
+
+/**
+ * Every kind of email campaign for the Command Center, for the period: Mail Center campaigns (sent in the period),
+ * AI Campaigns (email outreach: emails sent in the period) and Product Emails (batches with emails sent in the
+ * period), with their results, totals, and how many are drafts, running or failed. Amazon SES campaigns are counted
+ * live from their recipients and tracking; others use their stored report or their email tracking. Open and click
+ * rates are of delivered emails (or of sent ones where delivery is not reported).
+ */
+async function emailCampaignSummary(workspaceId, start, end, { mail = true, ai = true, product = true } = {}) {
+  const S = toDbDateTime(start); const E = toDbDateTime(end);
+  const campaigns = [];
+  const byStage = { draft: 0, sending: 0, sent: 0, failed: 0 };
+  const num = v => Number(v) || 0;
+
+  if (mail) {
+    const rows = await all('SELECT * FROM mail_campaigns WHERE workspace_id = ? AND submitted_at >= ? AND submitted_at < ? ORDER BY submitted_at DESC LIMIT 50', [workspaceId, S, E]).catch(() => []);
+    const statusRows = await all('SELECT status, COUNT(*) AS n FROM mail_campaigns WHERE workspace_id = ? GROUP BY status', [workspaceId]).catch(() => []);
+    for (const r of statusRows) byStage[STAGE[r.status] || 'draft'] += num(r.n);
+    const ses = require('../mail/ses/sesCampaigns');
+    for (const row of rows) {
+      let rep = null;
+      if (row.provider === 'ses') rep = await ses.report(row).catch(() => null);
+      if (!rep) { try { rep = row.report_json ? JSON.parse(row.report_json) : null; } catch { rep = null; } }
+      const n = k => num(rep?.[k]);
+      campaigns.push({ kind: 'mail', id: row.id, name: row.name, subject: row.subject || null, status: row.status, sentAt: dbIso(row.submitted_at),
+        recipients: n('recipients_count'), sent: n('emails_sent_count'), delivered: n('delivered_count'), opened: n('opens_count'), clicked: n('unique_clicks_count'),
+        bounced: n('bounces_count'), unsubscribed: n('unsub_count'), replied: null, hasReport: !!rep, tracked: !!rep });
+    }
+  }
+
+  if (ai) {
+    const rows = await all(`SELECT c.id, c.name, c.status, MAX(s.sent_at) AS last_sent, COUNT(s.id) AS sent, ${TRACK}
+      FROM outreach_sends s JOIN outreach_campaigns c ON c.id = s.campaign_id
+      LEFT JOIN mail_message_tracking t ON t.workspace_id = s.workspace_id AND t.email_id = s.email_id AND s.email_id IS NOT NULL
+      WHERE s.workspace_id = ? AND s.status = 'sent' AND s.sent_at >= ? AND s.sent_at < ?
+      GROUP BY c.id, c.name, c.status ORDER BY last_sent DESC LIMIT 50`, [workspaceId, S, E]).catch(() => []);
+    const ids = rows.map(r => r.id);
+    const people = ids.length ? await all(`SELECT campaign_id, COUNT(*) AS recipients, SUM(status = 'replied') AS replied, SUM(status = 'bounced') AS bounced, SUM(status = 'unsubscribed') AS unsub
+      FROM outreach_recipients WHERE workspace_id = ? AND campaign_id IN (${ids.map(() => '?').join(',')}) GROUP BY campaign_id`, [workspaceId, ...ids]).catch(() => []) : [];
+    const by = Object.fromEntries(people.map(p => [p.campaign_id, p]));
+    for (const r of rows) {
+      const p = by[r.id] || {};
+      campaigns.push({ kind: 'ai', id: r.id, name: r.name, subject: null, status: r.status, sentAt: dbIso(r.last_sent),
+        recipients: num(p.recipients), sent: num(r.sent), delivered: num(r.delivered), opened: num(r.opened), clicked: num(r.clicked),
+        bounced: Math.max(num(r.bounced), num(p.bounced)), unsubscribed: num(p.unsub), replied: num(p.replied), hasReport: true, tracked: num(r.tracked) > 0 });
+    }
+    const statusRows = await all('SELECT status, COUNT(*) AS n FROM outreach_campaigns WHERE workspace_id = ? GROUP BY status', [workspaceId]).catch(() => []);
+    const AI_STAGE = { draft: 'draft', needs_review: 'draft', approved: 'draft', active: 'sending', running: 'sending', paused: 'sending', completed: 'sent', stopped: 'failed', failed: 'failed' };
+    for (const r of statusRows) byStage[AI_STAGE[r.status] || 'draft'] += num(r.n);
+  }
+
+  if (product) {
+    const rows = await all(`SELECT b.id, COALESCE(b.subject, b.product_name, 'Product emails') AS name, b.product_name, b.status, MAX(d.sent_at) AS last_sent, COUNT(d.id) AS sent, ${TRACK}
+      FROM email_drafts d JOIN mail_draft_batches b ON b.id = d.batch_id
+      LEFT JOIN mail_message_tracking t ON t.workspace_id = d.workspace_id AND t.draft_id = d.id
+      WHERE d.workspace_id = ? AND d.status = 'Sent' AND d.sent_at >= ? AND d.sent_at < ?
+      GROUP BY b.id, b.subject, b.product_name, b.status ORDER BY last_sent DESC LIMIT 50`, [workspaceId, S, E]).catch(() => []);
+    for (const r of rows) {
+      campaigns.push({ kind: 'product', id: r.id, name: r.product_name ? `${r.product_name}: ${r.name}` : r.name, subject: null, status: r.status, sentAt: dbIso(r.last_sent),
+        recipients: num(r.sent), sent: num(r.sent), delivered: num(r.delivered), opened: num(r.opened), clicked: num(r.clicked), bounced: num(r.bounced), unsubscribed: 0, replied: null, hasReport: true, tracked: num(r.tracked) > 0 });
+    }
+  }
+
+  // Opens and clicks only where they were tracked (an email sent without tracking is "not tracked", never 0%).
+  const t = { recipients: 0, sent: 0, delivered: 0, opened: 0, clicked: 0, bounced: 0, unsubscribed: 0, replied: 0 };
+  let trackedBase = 0;
+  for (const c of campaigns) {
+    if (!c.tracked) { c.opened = null; c.clicked = null; c.delivered = c.delivered || null; }
+    c.openRate = c.tracked ? pctOf(c.opened, c.delivered || c.sent) : null;
+    c.clickRate = c.tracked ? pctOf(c.clicked, c.delivered || c.sent) : null;
+    if (c.tracked) trackedBase += c.delivered || c.sent;
+    for (const k of Object.keys(t)) t[k] += c[k] || 0;
+  }
+  campaigns.sort((a, b) => String(b.sentAt || '').localeCompare(String(a.sentAt || '')));
+  return {
+    totals: { campaignsSent: campaigns.length, ...t, deliveryRate: t.delivered ? pctOf(t.delivered, t.sent) : null, openRate: trackedBase ? pctOf(t.opened, trackedBase) : null, clickRate: trackedBase ? pctOf(t.clicked, trackedBase) : null,
+      bounceRate: pctOf(t.bounced, t.sent), unsubscribeRate: pctOf(t.unsubscribed, t.sent), replyRate: pctOf(t.replied, t.sent) },
+    byStage,
+    byKind: { mail: campaigns.filter(c => c.kind === 'mail').length, ai: campaigns.filter(c => c.kind === 'ai').length, product: campaigns.filter(c => c.kind === 'product').length },
+    kinds: { mail, ai, product },
+    campaigns: campaigns.slice(0, 12)
+  };
+}
+
+/**
+ * The whole business at a glance (top of the Command Center): leads and follow-ups, email, social, CRM support and
+ * the calendar, each only for people who may open that section. Every number links to its section.
+ */
+async function overallSummary(ctx, workspaceId, { start, end, vis, kpis, email }) {
+  const auth = ctx?.auth || null;
+  const can = (module, cap) => (!auth?.modules || auth.modules.has(module)) && (!cap || !auth?.capabilities || auth.capabilities.has(cap));
+  const me = Number(auth?.userId) || 0;
+  const isAdmin = !auth?.capabilities || auth.capabilities.has('members.manage');
+  const S = toDbDateTime(start); const E = toDbDateTime(end);
+  const n = r => Number(r?.n) || 0;
+  const out = {};
+  if (can('leads', 'leads.view')) {
+    const [fresh, open, won, lost] = await Promise.all([
+      get(`SELECT COUNT(*) AS n FROM leads l WHERE l.workspace_id = ? AND ${vis.sql} AND l.created_at >= ? AND l.created_at < ?`, [workspaceId, ...vis.params, S, E]),
+      get(`SELECT COUNT(*) AS n FROM leads l WHERE l.workspace_id = ? AND ${vis.sql} AND COALESCE(l.status, 'New') NOT IN ('Won', 'Lost')`, [workspaceId, ...vis.params]),
+      get(`SELECT COUNT(*) AS n FROM leads l WHERE l.workspace_id = ? AND ${vis.sql} AND l.status = 'Won' AND COALESCE(l.updated_at, l.created_at) >= ? AND COALESCE(l.updated_at, l.created_at) < ?`, [workspaceId, ...vis.params, S, E]),
+      get(`SELECT COUNT(*) AS n FROM leads l WHERE l.workspace_id = ? AND ${vis.sql} AND l.status = 'Lost' AND COALESCE(l.updated_at, l.created_at) >= ? AND COALESCE(l.updated_at, l.created_at) < ?`, [workspaceId, ...vis.params, S, E])
+    ]);
+    out.leads = { newInPeriod: n(fresh), open: n(open), won: n(won), lost: n(lost) };
+    const due = await get(`SELECT SUM(f.due_at < UTC_TIMESTAMP()) AS overdue, SUM(f.due_at >= UTC_TIMESTAMP() AND f.due_at < UTC_TIMESTAMP() + INTERVAL 1 DAY) AS today
+      FROM lead_followups f WHERE f.workspace_id = ? AND f.status = 'pending' ${isAdmin ? '' : 'AND f.assigned_user_id = ?'}`, isAdmin ? [workspaceId] : [workspaceId, me]).catch(() => null);
+    out.followups = { overdue: Number(due?.overdue) || 0, next24h: Number(due?.today) || 0, mine: !isAdmin };
+  }
+  if (email) out.email = { campaignsSent: email.totals.campaignsSent, emailsSent: email.totals.sent, openRate: email.totals.openRate, clickRate: email.totals.clickRate, replied: email.totals.replied, drafts: email.byStage.draft };
+  if (can('social')) out.social = { postsPublished: kpis.publishedPosts?.value ?? 0, reach: kpis.reach?.value ?? null, activeCampaigns: kpis.activeCampaigns?.value ?? 0 };
+  if (can('appointments')) {
+    const ev = await get(`SELECT COUNT(*) AS n FROM scheduler_events WHERE workspace_id = ? AND status = 'scheduled' AND start_at >= UTC_TIMESTAMP() AND start_at < UTC_TIMESTAMP() + INTERVAL 7 DAY
+      ${isAdmin ? '' : 'AND (created_by = ? OR assigned_user_id = ?)'}`, isAdmin ? [workspaceId] : [workspaceId, me, me]).catch(() => null);
+    out.scheduler = { next7Days: n(ev), mine: !isAdmin };
+  }
+  // CRM support is shared across workspaces, for people with a CRM grant only.
+  const crm = me ? await require('../crm/crmAccess').accessFor(me).catch(() => null) : null;
+  if (crm) {
+    const t = await get(`SELECT SUM(status NOT IN ('Resolved', 'Closed')) AS open, SUM(status NOT IN ('Resolved', 'Closed') AND priority = 'High') AS high FROM crm_support_tickets`).catch(() => null);
+    const c = await get('SELECT COUNT(*) AS n FROM crm_companies').catch(() => null);
+    out.crm = { openTickets: Number(t?.open) || 0, highPriority: Number(t?.high) || 0, customers: n(c) };
+  }
+  return out;
+}
+
 async function getDashboard(workspaceId, query = {}, ctx = null) {
   // Lead numbers count only the leads this person may see.
   const vis = ctx ? leadAccess.visibleSql(ctx, 'l') : ALL_LEADS;
@@ -272,6 +428,8 @@ async function getDashboard(workspaceId, query = {}, ctx = null) {
   const demoSources = [...metricSources].filter(s => !/_api$/.test(s));
   const demoAccounts = accounts.filter(a => /\b(demo|test)\b/i.test(a.displayName || ''));
 
+  const emailKinds = { mail: canSeeEmailCampaigns(ctx), ai: canSeeAiCampaigns(ctx), product: canSeeProductEmails(ctx) };
+  const emailSummary = emailKinds.mail || emailKinds.ai || emailKinds.product ? await emailCampaignSummary(workspaceId, start, end, emailKinds) : null;
   return {
     range: { from: start.toISOString(), to: end.toISOString(), previousFrom: prevStart.toISOString(), previousTo: prevEnd.toISOString(), timezone: tz },
     kpis,
@@ -286,6 +444,9 @@ async function getDashboard(workspaceId, query = {}, ctx = null) {
       failedJobs,
       attention
     },
+    // Email campaigns (Mail Center): only for people who may open Mail Center → Campaigns.
+    emailCampaigns: emailSummary,
+    overview: await overallSummary(ctx, workspaceId, { start, end, vis, kpis, email: emailSummary }),
     followers: current.summary.followers,
     topPosts: current.summary.topPosts.slice(0, 5),
     dataQuality: {
@@ -352,4 +513,6 @@ function cap(s) {
   return PLATFORM_NAMES[key] || key.charAt(0).toUpperCase() + key.slice(1);
 }
 
-module.exports = { getDashboard, resolveRange, buildInsights, compare, localMidnightForTest: localMidnight };
+module.exports = {
+  emailCampaignSummary,
+  overallSummary, getDashboard, resolveRange, buildInsights, compare, localMidnightForTest: localMidnight };

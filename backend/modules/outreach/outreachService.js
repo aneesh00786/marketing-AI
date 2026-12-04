@@ -373,7 +373,7 @@ async function readiness(ctx, c) {
   const problems = [];
   if (!list.length) problems.push('The campaign has no emails. Generate or write the sequence first.');
   if (!(s.pending + s.active)) problems.push('The campaign has no recipients waiting to be emailed.');
-  if (!sender || !hasTransport) problems.push('Mail is not configured for this workspace. Add SMTP or ZeptoMail settings in Mail Settings.');
+  if (!sender || !hasTransport) problems.push('Mail is not configured for this workspace. Add SMTP or ZeptoMail settings in Mail Center → Settings → Sending.');
   const flags = [...new Set(list.flatMap(x => parse(x.needs_verification_json, [])))];
   const placeholders = list.filter(x => /\[[^\]{}]{2,60}\]/.test(`${x.subject} ${x.body_text}`)).map(x => x.step_order);
   if (placeholders.length) problems.push(`Fill in the [bracketed] placeholders in email ${placeholders.join(', ')} before sending.`);

@@ -146,7 +146,14 @@ async function verify(provider, apiKey, settings = {}) {
     if (provider === 'groq') { const r = await probe('https://api.groq.com/openai/v1/models', { Authorization: `Bearer ${apiKey}` }); return r.ok ? ok() : bad(r); }
     if (provider === 'gemini') { const r = await probe('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { 'x-goog-api-key': apiKey }); return r.ok ? ok() : bad(r); }
     if (provider === 'openrouter') { const r = await probe('https://openrouter.ai/api/v1/key', { Authorization: `Bearer ${apiKey}` }); return r.ok ? ok() : bad(r); }
-    if (provider === 'heygen') { const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey }); return r.ok ? ok() : bad(r); }
+    if (provider === 'heygen') {
+      // HeyGen's current check (v3); older accounts and APIs answer the v2 quota call instead.
+      const r = await probe('https://api.heygen.com/v3/users/me', { 'X-Api-Key': apiKey });
+      if (r.ok) return ok();
+      if (r.status === 401 || r.status === 403) return bad(r);
+      const q = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey });
+      return q.ok ? ok() : bad(q);
+    }
     if (provider === 'elevenlabs') {
       const r = await probe('https://api.elevenlabs.io/v1/user/subscription', { 'xi-api-key': apiKey });
       // A restricted key may not read the subscription; it is still accepted when ElevenLabs says only that permission is missing.
@@ -192,7 +199,12 @@ async function balance(provider, apiKey) {
     if (provider === 'heygen') {
       const r = await probe('https://api.heygen.com/v2/user/remaining_quota', { 'X-Api-Key': apiKey });
       const q = r.ok ? Number(r.body?.data?.remaining_quota) : NaN;
-      return Number.isFinite(q) ? { amount: q, unit: 'API quota' } : null;
+      if (Number.isFinite(q)) return { amount: q, unit: 'API quota' };
+      // v3: the wallet balance, when the account is billed from a wallet.
+      const me = await probe('https://api.heygen.com/v3/users/me', { 'X-Api-Key': apiKey });
+      const d = me.body?.data || me.body || {};
+      const bal = Number(d.wallet?.remaining_balance ?? d.wallet?.balance ?? d.balance);
+      return Number.isFinite(bal) ? { amount: bal, currency: d.wallet?.currency || 'USD' } : null;
     }
   } catch { return null; }
   return null;

@@ -2,7 +2,7 @@
   <!-- Toolbar -->
   <div class="toolbar">
     <div>
-      <h2>Marketing command center</h2>
+      <h2>Command center</h2>
       <p class="muted">{{ data ? rangeLabel() + ' · ' + data.range.timezone : 'Loading your workspace data…' }}</p>
     </div>
     <div class="voice-switch" [class.on]="voiceOn" [class.live]="voiceLive">
@@ -45,6 +45,47 @@
   </ng-container>
 
   <ng-container *ngIf="data">
+    <!-- The whole business at a glance: each section the person can open -->
+    <section class="overview" *ngIf="data.overview as o" aria-label="Business overview">
+      <button type="button" class="ov-tile" *ngIf="o.leads" (click)="go({ route: 'leads' })">
+        <span class="ov-icon" aria-hidden="true">🎯</span>
+        <span class="ov-label">Leads</span>
+        <b class="ov-value">{{ num(o.leads.newInPeriod) }} <small>new</small></b>
+        <span class="ov-sub">{{ num(o.leads.open) }} open · {{ num(o.leads.won) }} won · {{ num(o.leads.lost) }} lost</span>
+      </button>
+      <button type="button" class="ov-tile" *ngIf="o.followups" [class.alert]="o.followups.overdue > 0" (click)="go({ route: 'leads' })">
+        <span class="ov-icon" aria-hidden="true">⏰</span>
+        <span class="ov-label">Follow-ups{{ o.followups.mine ? ' (yours)' : '' }}</span>
+        <b class="ov-value">{{ num(o.followups.overdue) }} <small>overdue</small></b>
+        <span class="ov-sub">{{ num(o.followups.next24h) }} due in the next 24 h</span>
+      </button>
+      <button type="button" class="ov-tile" *ngIf="o.email" (click)="go({ route: 'emails', mailSection: 'campaigns' })">
+        <span class="ov-icon" aria-hidden="true">✉️</span>
+        <span class="ov-label">Email</span>
+        <b class="ov-value">{{ num(o.email.emailsSent) }} <small>sent</small></b>
+        <span class="ov-sub">{{ num(o.email.campaignsSent) }} campaign{{ o.email.campaignsSent === 1 ? '' : 's' }} · {{ rate(o.email.openRate) }} opened · {{ rate(o.email.clickRate) }} clicked</span>
+      </button>
+      <button type="button" class="ov-tile" *ngIf="o.social" (click)="go({ route: 'social', section: 'campaigns' })">
+        <span class="ov-icon" aria-hidden="true">📣</span>
+        <span class="ov-label">Social</span>
+        <b class="ov-value">{{ num(o.social.postsPublished) }} <small>posts</small></b>
+        <span class="ov-sub">{{ num(o.social.activeCampaigns) }} active campaign{{ o.social.activeCampaigns === 1 ? '' : 's' }}{{ o.social.reach !== null ? ' · ' + num(o.social.reach) + ' reach' : '' }}</span>
+      </button>
+      <button type="button" class="ov-tile" *ngIf="o.crm" [class.alert]="o.crm.highPriority > 0" (click)="go({ route: 'crm' })">
+        <span class="ov-icon" aria-hidden="true">🛟</span>
+        <span class="ov-label">Customer support</span>
+        <b class="ov-value">{{ num(o.crm.openTickets) }} <small>open tickets</small></b>
+        <span class="ov-sub">{{ num(o.crm.highPriority) }} high priority · {{ num(o.crm.customers) }} customers</span>
+      </button>
+      <button type="button" class="ov-tile" *ngIf="o.scheduler" (click)="go({ route: 'appointments' })">
+        <span class="ov-icon" aria-hidden="true">📅</span>
+        <span class="ov-label">Calendar{{ o.scheduler.mine ? ' (yours)' : '' }}</span>
+        <b class="ov-value">{{ num(o.scheduler.next7Days) }} <small>events</small></b>
+        <span class="ov-sub">in the next 7 days</span>
+      </button>
+    </section>
+
+    <h3 class="dash-section-title">📣 Social media</h3>
     <div class="banner info" *ngIf="!data.dataQuality.connectedAccounts">
       No social account is connected yet, so platform metrics are unavailable. Campaign, content and lead figures below are real.
       <button class="link" (click)="go({ route: 'social', section: 'accounts' })">Connect accounts →</button>
@@ -187,6 +228,45 @@
         </div>
       </section>
     </div>
+
+    <!-- Email campaigns (Mail Center): sent in the period, with their results -->
+    <section class="card email-card" id="dash-email" *ngIf="data.emailCampaigns as em">
+      <header class="card-head">
+        <div><h3>✉️ Email campaigns</h3><p class="muted small">Sent in this period from Mail Center. Open and click rates are of delivered emails.</p></div>
+        <button class="btn-sm ghost" (click)="go({ route: 'emails', mailSection: 'campaigns' })">Mail Center campaigns →</button>
+      </header>
+      <div class="em-kpis">
+        <div class="em-kpi"><span>Campaigns sent</span><b>{{ num(em.totals.campaignsSent) }}</b></div>
+        <div class="em-kpi"><span>Emails sent</span><b>{{ num(em.totals.sent) }}</b></div>
+        <div class="em-kpi"><span>Delivered</span><b>{{ rate(em.totals.deliveryRate) }}</b><small class="muted">{{ num(em.totals.delivered) }}</small></div>
+        <div class="em-kpi"><span>Opened</span><b>{{ rate(em.totals.openRate) }}</b><small class="muted">{{ num(em.totals.opened) }}</small></div>
+        <div class="em-kpi"><span>Clicked</span><b>{{ rate(em.totals.clickRate) }}</b><small class="muted">{{ num(em.totals.clicked) }}</small></div>
+        <div class="em-kpi"><span>Bounced</span><b [class.warn-text]="(em.totals.bounceRate || 0) > 5">{{ rate(em.totals.bounceRate) }}</b><small class="muted">{{ num(em.totals.bounced) }}</small></div>
+        <div class="em-kpi"><span>Unsubscribed</span><b>{{ num(em.totals.unsubscribed) }}</b></div>
+      </div>
+      <div class="em-stages muted small">
+        All campaigns: <span>📝 {{ em.byStage.draft }} draft{{ em.byStage.draft === 1 ? '' : 's' }}</span><span>📤 {{ em.byStage.sending }} sending</span>
+        <span>✅ {{ em.byStage.sent }} sent</span><span *ngIf="em.byStage.failed" class="warn-text">⚠ {{ em.byStage.failed }} failed</span>
+      </div>
+      <div class="table-wrap" *ngIf="em.campaigns.length; else noEmail">
+        <table>
+          <thead><tr><th>Campaign</th><th>Sent</th><th class="r">Emails</th><th class="r">Delivered</th><th class="r">Opened</th><th class="r">Clicked</th><th class="r">Bounced</th><th class="r">Unsubscribed</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let c of em.campaigns" class="clickable" (click)="go({ route: 'emails', mailSection: 'campaigns' })">
+              <td><b>{{ c.name }}</b><div class="muted small" *ngIf="c.subject">{{ c.subject }}</div></td>
+              <td>{{ c.sentAt ? (c.sentAt | date:'MMM d, h:mm a') : '—' }}</td>
+              <td class="r">{{ num(c.sent) }}</td>
+              <td class="r">{{ c.hasReport ? num(c.delivered) : '—' }}</td>
+              <td class="r">{{ c.hasReport ? rate(c.openRate) : '—' }}</td>
+              <td class="r">{{ c.hasReport ? rate(c.clickRate) : '—' }}</td>
+              <td class="r">{{ c.hasReport ? num(c.bounced) : '—' }}</td>
+              <td class="r">{{ c.hasReport ? num(c.unsubscribed) : '—' }}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ng-template #noEmail><p class="muted small">No email campaign was sent in this period.{{ em.byStage.draft ? ' ' + em.byStage.draft + ' draft(s) are waiting in Mail Center.' : '' }}</p></ng-template>
+    </section>
 
     <!-- Campaign table + activities -->
     <div class="grid-main">

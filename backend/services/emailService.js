@@ -82,7 +82,7 @@ async function sendZeptoMail({ to, recipientName = '', subject, html, text = '',
   // The caller resolves the token for its own workspace; there is no shared fallback here.
   const authToken = token;
   if (!authToken) {
-    throw mailError('ZeptoMail is not configured for this workspace. Add the ZeptoMail token in Mail Settings.', 503, 'MAIL_NOT_CONFIGURED');
+    throw mailError('ZeptoMail is not configured for this workspace. Add the ZeptoMail token in Mail Center → Settings → Sending.', 503, 'MAIL_NOT_CONFIGURED');
   }
   let res;
   try {
@@ -185,13 +185,13 @@ function zeptoToken(workspaceId, config) {
  */
 function marketingDeliveryProblem(workspaceId, config) {
   if (usesZepto(workspaceId, config)) {
-    return { code: 'MARKETING_PROVIDER_BLOCKED', message: 'Marketing emails cannot be sent through ZeptoMail: Zoho limits ZeptoMail to transactional email. Set up Amazon SES (Mail Center → Settings → Campaigns), or an SMTP mailbox approved for marketing (Mail Settings).' };
+    return { code: 'MARKETING_PROVIDER_BLOCKED', message: 'Marketing emails cannot be sent through ZeptoMail: Zoho limits ZeptoMail to transactional email. Set up Amazon SES (Email Campaigns → Settings → Amazon SES), or an SMTP mailbox approved for marketing (Email Campaigns → Settings → Marketing email).' };
   }
   if (!config.smtp_host || !config.smtp_user || !config.smtp_pass) {
-    return { code: 'MARKETING_SMTP_REQUIRED', message: 'Marketing emails need an SMTP mailbox configured in Mail Settings.' };
+    return { code: 'MARKETING_SMTP_REQUIRED', message: 'Marketing emails need an SMTP mailbox (Mail Center → Settings → Sending), approved in Email Campaigns → Settings → Marketing email.' };
   }
   if (!Number(config.marketing_approved)) {
-    return { code: 'MARKETING_NOT_APPROVED', message: 'This SMTP mailbox is not approved for marketing email yet. A workspace Owner or Admin can approve it in Mail Center → Settings → Marketing email, after confirming the provider allows marketing email.' };
+    return { code: 'MARKETING_NOT_APPROVED', message: 'This SMTP mailbox is not approved for marketing email yet. A workspace Owner or Admin can approve it in Email Campaigns → Settings → Marketing email, after confirming the provider allows marketing email.' };
   }
   return null;
 }
@@ -221,7 +221,7 @@ async function sendViaSes(cfg, { fromAddress, senderEmail, to, subject, html, te
   const ses = require('../modules/mail/ses/sesClient');
   const v = await ses.identityVerified(cfg, senderEmail);
   if (!v.verified) {
-    throw mailError(`Not sent: the sender ${senderEmail} is not verified in Amazon SES. Verify this address or its domain in the SES console (region ${cfg.region}), or change the sender address in Mail Settings.`, 409, 'SES_SENDER_NOT_VERIFIED');
+    throw mailError(`Not sent: the sender ${senderEmail} is not verified in Amazon SES. Verify this address or its domain in the SES console (region ${cfg.region}), or change the sender address in Mail Center → Settings → Sending.`, 409, 'SES_SENDER_NOT_VERIFIED');
   }
   const MailComposer = require('nodemailer/lib/mail-composer');
   const raw = await new Promise((resolve, reject) => {
@@ -468,7 +468,7 @@ async function sendRealEmail(workspaceId, {
   const mailboxEmail = config.sender_email || (EMAIL_RE.test(config.smtp_user || '') ? config.smtp_user : null);
   const own = from && EMAIL_RE.test(String(from.email || '')) ? { email: String(from.email).trim().toLowerCase(), name: String(from.name || '').replace(/["\r\n]/g, '').trim() || null } : null;
   const senderEmail = own ? own.email : mailboxEmail;
-  if (!senderEmail || !mailboxEmail) throw mailError('Mail is not configured for this workspace. Add a sender address in Mail Settings.', 503, 'MAIL_NOT_CONFIGURED');
+  if (!senderEmail || !mailboxEmail) throw mailError('Mail is not configured for this workspace. Add a sender address in Mail Center → Settings → Sending.', 503, 'MAIL_NOT_CONFIGURED');
   const senderName = own ? (own.name || config.sender_name || null) : (config.sender_name || null);
   const fromAddress = senderName ? `"${String(senderName).replace(/"/g, '')}" <${senderEmail}>` : senderEmail;
   // SMTP mailboxes send only as themselves. A member's own address must be the From address, so an SMTP mailbox
@@ -499,7 +499,7 @@ async function sendRealEmail(workspaceId, {
   if (purpose === 'marketing' && !smtpCanSendOwn) {
     // The SMTP mailbox cannot send as the member: only Amazon SES can.
     marketingSes = await sesForMarketing(workspaceId);
-    if (!marketingSes) throw ownNotSendable('marketing email from it needs Amazon SES, which is not set up for this workspace (Mail Settings → Amazon SES).');
+    if (!marketingSes) throw ownNotSendable('marketing email from it needs Amazon SES, which is not set up for this workspace (Email Campaigns → Settings → Amazon SES).');
   } else if (purpose === 'marketing') {
     const problem = marketingDeliveryProblem(workspaceId, config);
     if (problem) {
@@ -579,7 +579,7 @@ async function sendRealEmail(workspaceId, {
       if (tracker) await tracker.failed('SENDER_NOT_SENDABLE', 'The email was not sent.');
       throw ownNotSendable(lastError
         ? `ZeptoMail could not send from it (${lastError.message}). Check that the address or its domain is added in ZeptoMail.`
-        : 'this workspace has no ZeptoMail or Amazon SES set up to send from it (Mail Settings).');
+        : 'this workspace has no ZeptoMail or Amazon SES set up to send from it (Mail Center → Settings → Sending, or Email Campaigns → Settings → Amazon SES).');
     }
     try {
       const sesHtml = tracker ? await tracker.instrumentSmtp(html) : html;
@@ -634,7 +634,7 @@ async function sendRealEmail(workspaceId, {
   if (!sent) {
     if (tracker) await tracker.failed(lastError?.code || 'MAIL_NOT_CONFIGURED', lastError ? 'The email was not sent.' : 'Mail is not configured for this workspace.');
     if (lastError) throw mailError(`Email was not sent: ${lastError.message}`, lastError.status === 400 ? 400 : 502, lastError.code || 'MAIL_SEND_FAILED');
-    throw mailError('Email was not sent: mail is not configured for this workspace. Add SMTP or ZeptoMail settings in Mail Settings.', 503, 'MAIL_NOT_CONFIGURED');
+    throw mailError('Email was not sent: mail is not configured for this workspace. Add SMTP or ZeptoMail settings in Mail Center → Settings → Sending.', 503, 'MAIL_NOT_CONFIGURED');
   }
 
   if (!record) {
@@ -951,7 +951,7 @@ async function syncIncomingEmails(workspaceId) {
       success: false,
       isImapConfigured: false,
       memberInboxes: members,
-      error: 'Inbound sync needs IMAP settings and an app password in Mail Settings.'
+      error: 'Inbound sync needs IMAP settings and an app password in Mail Center → Settings → Replies (IMAP).'
     };
   }
 

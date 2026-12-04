@@ -311,7 +311,7 @@ test('merge tags: without a business address the campaign cannot be approved, an
   const c = (await capi(ws, 'POST', '', { ...TAGGED, mailListIds: [listId] })).data.campaign;
   const v = (await capi(ws, 'POST', `/${c.id}/validate`, {})).data.validation;
   assert.equal(v.ready, false);
-  assert.ok(v.problems.some(p => /Add your business address in Mail Settings → Campaigns/.test(p)), JSON.stringify(v.problems));
+  assert.ok(v.problems.some(p => /Add your business address in Email Campaigns → Settings → Amazon SES/.test(p)), JSON.stringify(v.problems));
   assert.equal((await capi(ws, 'POST', `/${c.id}/approve`, {})).status, 400);
   // Approved before the address was removed: the worker still emails nobody with an unfilled tag.
   await db().run("UPDATE mail_campaigns SET status = 'approved', approved_version = version, approved_by = ? WHERE id = ?", [ws.userId, c.id]);

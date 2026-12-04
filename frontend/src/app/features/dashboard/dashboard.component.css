@@ -182,3 +182,26 @@ tbody tr:hover .open, tbody tr:focus-visible .open { opacity: 1; }
   .card { padding: 14px; border-radius: 14px; }
   .table-wrap { margin: 0 -14px -14px; }
 }
+
+/* Email campaigns */
+.em-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.em-kpi { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+.em-kpi span { font-size: 0.7rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.em-kpi b { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.em-stages { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.email-card tr.clickable { cursor: pointer; }
+.email-card tr.clickable:hover td { background: var(--surface-2); }
+
+/* Overall business summary (top) */
+.overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.ov-tile { display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer; box-shadow: var(--shadow-sm); transition: transform .15s, border-color .15s, box-shadow .15s; min-width: 0; }
+.ov-tile:hover { transform: translateY(-2px); border-color: var(--accent-ring); box-shadow: var(--shadow); }
+.ov-tile:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring); }
+.ov-tile.alert { border-color: color-mix(in srgb, var(--warning, #f59e0b) 55%, transparent); }
+.ov-icon { font-size: 1.2rem; }
+.ov-label { font-size: 0.72rem; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.ov-value { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.ov-value small { font-size: 0.8rem; font-weight: 600; color: var(--text-muted); letter-spacing: 0; }
+.ov-sub { font-size: 0.78rem; color: var(--text-muted); }
+.dash-section-title { margin: 6px 0 -4px; font-size: 1rem; }

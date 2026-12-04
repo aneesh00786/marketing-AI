@@ -9,10 +9,12 @@ import { DonutChartComponent, DonutSegment } from '../../shared/charts/donut-cha
 import { localDayFromToday } from '../../core/time';
 
 export interface DashboardNavigation {
-  route: 'social' | 'leads' | 'products' | 'emails' | 'drafts' | 'businesses' | 'voice' | 'appointments';
+  route: 'social' | 'leads' | 'products' | 'emails' | 'drafts' | 'businesses' | 'voice' | 'appointments' | 'crm';
   section?: string;
   campaignId?: number;
   status?: string;
+  /** Mail Center section to open (e.g. 'campaigns'). */
+  mailSection?: string;
 }
 
 type SeriesMetric = 'reach' | 'impressions' | 'engagements' | 'clicks' | 'leads';
@@ -197,6 +199,9 @@ export class DashboardComponent implements OnInit {
   }
 
   // ---------- Navigation ----------
+  /** A percentage for display (null: not available). */
+  rate(v: number | null | undefined): string { return v === null || v === undefined ? '—' : `${v}%`; }
+
   go(nav: DashboardNavigation): void {
     this.navigate.emit(nav);
   }

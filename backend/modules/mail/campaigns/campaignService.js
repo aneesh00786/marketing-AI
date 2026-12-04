@@ -455,7 +455,7 @@ async function validateRow(ctx, row, { checkSes = true } = {}) {
   // The email as a recipient gets it: every merge tag must be filled in (nothing like $[...]$ left).
   const hasOrgTag = /\$\[HF:ORGADDRESS\]\$/i.test(html);
   const orgAddress = hasOrgTag ? await sesCampaigns().orgAddressOf(ws(ctx)) : null;
-  if (hasOrgTag && !orgAddress) problems.push('Add your business address in Mail Settings → Campaigns: the email uses $[HF:ORGADDRESS]$ (your postal address, which anti-spam laws ask for).');
+  if (hasOrgTag && !orgAddress) problems.push('Add your business address in Email Campaigns → Settings → Amazon SES: the email uses $[HF:ORGADDRESS]$ (your postal address, which anti-spam laws ask for).');
   const sample = sesCampaigns().renderFor(row, { email: 'someone@example.com', first_name: 'Priya', last_name: 'Nair' },
     { orgAddress: orgAddress || (hasOrgTag ? 'address' : null), unsubscribeUrl: 'https://example.invalid/u', viewUrl: 'https://example.invalid/v' });
   if (sample.unresolved.length) problems.push(`These merge tags cannot be filled in: ${sample.unresolved.slice(0, 5).join(', ')}. Remove them or replace them with text.`);
@@ -477,7 +477,7 @@ async function validateRow(ctx, row, { checkSes = true } = {}) {
   }
 
   const cfg = await sesSettings.sesConfig(ws(ctx)).catch(() => null);
-  if (!cfg) problems.push('Amazon SES is not set up: add the region and access keys in Mail Settings → Campaigns.');
+  if (!cfg) problems.push('Amazon SES is not set up: add the region and access keys in Email Campaigns → Settings → Amazon SES.');
   else if (checkSes && row.from_email && !PUBLIC_DOMAINS.test(row.from_email)) {
     try {
       const v = await require('../ses/sesClient').identityVerified(cfg, row.from_email);

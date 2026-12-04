@@ -249,7 +249,7 @@ async function runSendJob(job) {
   if (!row || row.status !== 'submitting' || row.submit_stage !== 'ses_send' || row.version !== version) return { skipped: true };
   const svc = require('../campaigns/campaignService');
   const cfg = await settings.sesConfig(row.workspace_id);
-  if (!cfg) return stop(row, 'SES_NOT_CONFIGURED', 'Amazon SES is not set up (Mail Settings → Campaigns). Nothing more was sent.');
+  if (!cfg) return stop(row, 'SES_NOT_CONFIGURED', 'Amazon SES is not set up (Email Campaigns → Settings → Amazon SES). Nothing more was sent.');
   const perSecond = Math.max(1, Math.min(500, cfg.maxPerSecond || 1));
   const gap = Math.ceil(1000 / perSecond);
   const unsubToken = svc.unsubscribeTokenOf(row);
@@ -294,7 +294,7 @@ async function runSendJob(job) {
         return { throttled: true, sent };
       }
       // The email itself cannot be completed (e.g. no business address): stop before emailing anyone else.
-      if (code === 'UNRESOLVED_TAGS') return stop(row, 'UNRESOLVED_TAGS', `${res.err.message}. Fix the email (or add your business address in Mail Settings → Campaigns), then Send again.`);
+      if (code === 'UNRESOLVED_TAGS') return stop(row, 'UNRESOLVED_TAGS', `${res.err.message}. Fix the email (or add your business address in Email Campaigns → Settings → Amazon SES), then Send again.`);
       if (STOP_CODES.has(code) || res.err.code === 'SES_UNREACHABLE') {
         await run("UPDATE mail_campaign_recipients SET status = 'queued', error_code = NULL, error = NULL WHERE id = ? AND status = 'failed'", [r.id]);
         return stop(row, code || res.err.code, `${res.err.message} Nothing more was sent; Send again continues with the people not yet emailed.`);

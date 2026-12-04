@@ -52,7 +52,7 @@ const RESERVED_HOST = /\.(invalid|test|example|localhost)$/i;
 /** Replies are measurable only when the workspace mailbox is being synced (IMAP). */
 async function replyTracking(workspaceId) {
   const cfg = await get('SELECT imap_host, imap_user, imap_pass, last_synced_at, status FROM mail_configurations WHERE workspace_id = ?', [workspaceId]);
-  if (!cfg || !cfg.imap_host || !cfg.imap_user || !cfg.imap_pass) return { on: false, reason: 'Replies are not measured: inbound mail (IMAP) is not set up in Mail Settings.' };
+  if (!cfg || !cfg.imap_host || !cfg.imap_user || !cfg.imap_pass) return { on: false, reason: 'Replies are not measured: inbound mail (IMAP) is not set up in Mail Center → Settings → Replies (IMAP).' };
   // A demo mailbox is never connected: recorded replies are shown, marked as not live.
   if (cfg.status === 'Demo' || RESERVED_HOST.test(String(cfg.imap_host).trim())) {
     return { on: true, live: false, reason: 'No live mailbox is connected; replies shown are recorded data, not synced from an inbox.' };

@@ -350,7 +350,7 @@ async function createBatch(ctx, input) {
 
   const config = await emailService.getRawMailConfig(ws(ctx));
   const senderEmail = config.sender_email || config.smtp_user;
-  if (!senderEmail) throw httpError(409, 'Mail is not configured for this workspace. Add a sender address in Mail Settings.', 'MAIL_NOT_CONFIGURED');
+  if (!senderEmail) throw httpError(409, 'Mail is not configured for this workspace. Add a sender address in Mail Center → Settings → Sending.', 'MAIL_NOT_CONFIGURED');
 
   const assessed = await withEligibility(ws(ctx), rows);
   const skipped = assessed.filter(l => !l.eligible).map(l => ({ leadId: l.id, name: l.name, email: l.email, reasons: l.reasons }));

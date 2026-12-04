@@ -198,3 +198,49 @@ test('"Last N days" follows the workspace time zone: midnight in India, N points
   const rolling = resolveRange({ range: '7' });
   assert.ok(Math.abs((rolling.end - rolling.start) / 86400000 - 7) < 0.001);
 });
+
+test('Command Center overview: leads, follow-ups, email, social and calendar; email campaigns sent in the period with their results; only for people who may see them', async () => {
+  const crypto = require('crypto');
+  const { run } = h.db();
+  const W = await h.createWorkspace({ name: 'Overview co' });
+  // A minute ago: the period ends (exclusively) at the second of the request.
+  await run("INSERT INTO leads (workspace_id, name, email, status, owner_user_id, created_by_user_id, lead_source, created_at, updated_at) VALUES (?, 'Kim Co', 'kim@kimco.io', 'New', ?, ?, 'manual', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, UTC_TIMESTAMP() - INTERVAL 1 MINUTE), (?, 'Won Co', 'w@won.io', 'Won', ?, ?, 'manual', UTC_TIMESTAMP() - INTERVAL 1 MINUTE, UTC_TIMESTAMP() - INTERVAL 1 MINUTE)", [W.workspaceId, W.userId, W.userId, W.workspaceId, W.userId, W.userId]);
+  const camp = (await run("INSERT INTO mail_campaigns (workspace_id, name, subject, status, provider, version, submitted_at, created_at, updated_at) VALUES (?, 'Spring sale', 'Hi', 'submitted', 'ses', 1, UTC_TIMESTAMP() - INTERVAL 1 MINUTE, UTC_TIMESTAMP(), UTC_TIMESTAMP())", [W.workspaceId])).lastID;
+  await run("INSERT INTO mail_campaigns (workspace_id, name, status, created_at, updated_at) VALUES (?, 'Draft one', 'draft', UTC_TIMESTAMP(), UTC_TIMESTAMP())", [W.workspaceId]);
+  for (const [i, opened, clicked] of [[1, 1, 1], [2, 1, 0], [3, 0, 0]]) {
+    const t = (await run(`INSERT INTO mail_message_tracking (workspace_id, tracking_token, track_opens, track_clicks, delivery_status, status_rank, delivered_at, first_open_at, first_click_at, created_at, updated_at)
+      VALUES (?, ?, 1, 1, 'delivered', 2, UTC_TIMESTAMP(), ${opened ? 'UTC_TIMESTAMP()' : 'NULL'}, ${clicked ? 'UTC_TIMESTAMP()' : 'NULL'}, UTC_TIMESTAMP(), UTC_TIMESTAMP())`, [W.workspaceId, crypto.randomBytes(16).toString('hex')])).lastID;
+    await run("INSERT INTO mail_campaign_recipients (workspace_id, campaign_id, version, email, status, tracking_id, sent_at) VALUES (?, ?, 1, ?, 'sent', ?, UTC_TIMESTAMP())", [W.workspaceId, camp, `p${i}@example.org`, t]);
+  }
+  const d = (await h.api('GET', '/api/v1/social/dashboard?range=7', { token: W.token })).data.dashboard;
+  assert.deepEqual([d.overview.leads.newInPeriod, d.overview.leads.open, d.overview.leads.won], [2, 1, 1]);
+  assert.ok(d.overview.followups && d.overview.social && d.overview.scheduler, 'every section the owner can open');
+  assert.deepEqual([d.overview.email.campaignsSent, d.overview.email.emailsSent, d.overview.email.openRate, d.overview.email.clickRate, d.overview.email.drafts], [1, 3, 66.7, 33.3, 1]);
+  const c = d.emailCampaigns.campaigns[0];
+  assert.deepEqual([c.name, c.sent, c.delivered, c.opened, c.clicked], ['Spring sale', 3, 3, 2, 1]);
+
+  // A member without Mail Center (or its Campaigns tab) sees no email figures; without Leads, no lead figures.
+  const M = await h.addMember(W.workspaceId, 'Member');
+  await run('UPDATE workspace_members SET module_access_json = ? WHERE workspace_id = ? AND user_id = ?', [JSON.stringify(['social']), W.workspaceId, M.userId]);
+  const m = (await h.api('GET', '/api/v1/social/dashboard?range=7', { token: M.token })).data.dashboard;
+  assert.equal(m.emailCampaigns, null);
+  assert.ok(!m.overview.email && !m.overview.leads && !m.overview.scheduler);
+  assert.ok(m.overview.social);
+});
+
+test('AI Campaigns (email outreach) count too: emails sent in the period and replies; opens without tracking are "not tracked", never 0%', async () => {
+  const crypto = require('crypto');
+  const { run } = h.db();
+  const W = await h.createWorkspace({ name: 'Outreach co' });
+  const c = (await run("INSERT INTO outreach_campaigns (workspace_id, name, status, created_at) VALUES (?, 'Offline ordering follow-up', 'active', UTC_TIMESTAMP())", [W.workspaceId])).lastID;
+  const step = (await run("INSERT INTO outreach_steps (workspace_id, campaign_id, step_order, subject, body_text) VALUES (?, ?, 1, 'Hi', 'Body')", [W.workspaceId, c])).lastID;
+  for (let i = 0; i < 4; i++) {
+    const r = (await run('INSERT INTO outreach_recipients (workspace_id, campaign_id, email, status, unsubscribe_token) VALUES (?, ?, ?, ?, ?)', [W.workspaceId, c, `r${i}@example.org`, i === 0 ? 'replied' : 'active', crypto.randomBytes(20).toString('hex')])).lastID;
+    await run("INSERT INTO outreach_sends (workspace_id, campaign_id, recipient_id, step_id, step_order, status, sent_at) VALUES (?, ?, ?, ?, 1, 'sent', UTC_TIMESTAMP() - INTERVAL 1 MINUTE)", [W.workspaceId, c, r, step]);
+  }
+  const d = (await h.api('GET', '/api/v1/social/dashboard?range=7', { token: W.token })).data.dashboard;
+  const row = d.emailCampaigns.campaigns.find(x => x.kind === 'ai');
+  assert.deepEqual([row.name, row.sent, row.replied, row.tracked, row.openRate], ['Offline ordering follow-up', 4, 1, false, null]);
+  assert.deepEqual([d.emailCampaigns.totals.replyRate, d.emailCampaigns.totals.openRate, d.emailCampaigns.byKind.ai], [25, null, 1]);
+  assert.equal(d.overview.email.emailsSent, 4);
+});
