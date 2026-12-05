@@ -127,3 +127,26 @@ button.cm-bar:focus-visible, .cm-link:focus-visible { outline: 2px solid var(--a
 .cm-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 0.85rem; padding: 8px 0; }
 .cm-search-clear { border: 0; background: none; color: var(--text-muted); cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 .cm-search-clear:hover { color: var(--text); background: var(--surface-2); }
+
+/* Clicks / opens count: opens the list of every click or open with its date and time */
+.cm-count { border: 1px solid var(--border-strong, rgba(148,163,184,.3)); background: var(--accent-soft, rgba(123,108,246,.14)); color: var(--accent-text, var(--accent));
+  font: inherit; font-weight: 700; min-width: 30px; padding: 2px 8px; border-radius: 999px; cursor: pointer; }
+.cm-count:hover { border-color: var(--accent); }
+.cm-count:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring, rgba(123,108,246,.45)); }
+.cm-link a { color: var(--accent-text, var(--accent)); text-decoration: none; }
+.cm-link a:hover { text-decoration: underline; }
+tr.cm-auto td { opacity: .7; }
+
+/* Each click / open under the person's row */
+.cm-count.on { background: var(--accent, #7b6cf6); color: #fff; border-color: var(--accent, #7b6cf6); }
+.cm-count span { font-size: .7em; margin-left: 2px; }
+tr.cm-row-open td { background: var(--surface-2, rgba(127,127,127,.06)); }
+tr.cm-events-row td { background: var(--surface-2, rgba(127,127,127,.06)); border-top: 0; padding-top: 0; }
+.cm-events { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 10px; }
+.cm-events-list { margin: 0; padding-left: 26px; display: flex; flex-direction: column; gap: 4px; }
+.cm-events-list li { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.cm-ev-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.cm-ev-link { color: var(--accent-text, var(--accent)); text-decoration: none; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-ev-link:hover { text-decoration: underline; }
+.cm-events-list li.cm-auto { opacity: .65; }
+.warn-text { color: var(--warning-text, #b45309); }

@@ -272,6 +272,25 @@ export class CampaignMetricsComponent implements OnChanges {
   // ---------- Follow up → History ----------
   history: { r: any; loading: boolean; error: string; emails: any[]; calls: any[] } | null = null;
 
+  /** Every click (or open) of one person, with its date and time. */
+  events: { r: any; type: 'clicked' | 'opened'; loading: boolean; error: string; list: any[] } | null = null;
+  /** Opens (or closes) the list of each click / open right under the person's row. */
+  openEvents(r: any, type: 'clicked' | 'opened'): void {
+    if (this.eventsOpen(r, type)) { this.events = null; return; }
+    this.events = { r, type, loading: true, error: '', list: [] };
+    this.loadEvents();
+  }
+  eventsOpen(r: any, type?: 'clicked' | 'opened'): boolean { return !!this.events && this.events.r === r && (!type || this.events.type === type); }
+  loadEvents(): void {
+    const ev = this.events;
+    if (!ev || !this.campaignId) return;
+    ev.loading = true; ev.error = '';
+    this.api.getCampaignRecipientEvents(this.campaignId, ev.r.email, ev.type).subscribe({
+      next: (res: any) => { if (this.events !== ev) return; ev.loading = false; ev.list = res.events || []; },
+      error: (e: any) => { if (this.events !== ev) return; ev.loading = false; ev.error = e?.error?.error || 'The list could not be loaded.'; }
+    });
+  }
+
   openHistory(r: any): void {
     this.history = { r, loading: true, error: '', emails: [], calls: [] };
     this.loadHistory();
@@ -313,13 +332,13 @@ export class CampaignMetricsComponent implements OnChanges {
 
   /** The loaded page as a CSV file (for a follow-up list or a spreadsheet). */
   downloadCsv(): void {
-    const head = ['Contact', 'Business', 'Email', 'Phone', 'Location', 'Opens', 'Last opened', 'Clicks', 'Lead status'];
+    const head = ['Contact', 'Business', 'Email', 'Phone', 'Location', 'Opens', 'Last opened', 'Clicks', 'Last clicked', 'Lead status'];
     const cell = (v: any) => {
       let t = v === null || v === undefined ? '' : String(v);
       if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; // keep spreadsheet formulas from running
       return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
     };
-    const rows = this.recipients.map(r => [r.name || r.contactName, r.company, r.email, r.phone, r.location, r.opens, r.lastOpenedAt ? new Date(r.lastOpenedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '', r.clicks, r.leadStatus].map(cell).join(','));
+    const rows = this.recipients.map(r => [r.name || r.contactName, r.company, r.email, r.phone, r.location, r.opens, r.lastOpenedAt ? new Date(r.lastOpenedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '', r.clicks, r.lastClickedAt ? new Date(r.lastClickedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '', r.leadStatus].map(cell).join(','));
     const blob = new Blob([[head.join(','), ...rows].join('\r\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

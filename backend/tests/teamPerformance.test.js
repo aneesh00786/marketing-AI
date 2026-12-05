@@ -365,7 +365,9 @@ test('staff comparison: 2–10 members, working days, growth, weekly activity, c
   const a = r.data.members[0];
   const { previous, ...dashA } = memberOf(await call(Owner, 'GET', '/api/v1/performance'), A);
   for (const k of ['leads', 'followups', 'calls', 'emails', 'activities']) assert.deepEqual(a[k], dashA[k], `${k} match the dashboard`);
-  assert.ok(a.workingDays > 0 && a.workingDays <= 30);
+  // The test members joined today: on a Saturday or Sunday that is 0 working days (Monday to Friday).
+  const weekend = [0, 6].includes(new Date().getUTCDay());
+  assert.ok(a.workingDays >= (weekend ? 0 : 1) && a.workingDays <= 30, `working days ${a.workingDays}`);
   assert.equal(a.daily.length, 30);
   assert.equal(a.daily.reduce((s, x) => s + x.calls, 0), a.calls.made);
   assert.equal(a.weekly.reduce((s, x) => s + x.total, 0), a.daily.reduce((s, x) => s + x.total, 0));

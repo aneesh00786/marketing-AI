@@ -73,9 +73,9 @@ describe('CampaignMetricsComponent', () => {
     const pop = () => el().querySelector('.cm-pop') as HTMLElement;
     expect(pop().querySelector('h3')!.textContent).toContain('Sent');
     const cells = Array.from(pop().querySelectorAll('tbody tr:first-child td')).map(td => td.textContent!.trim());
-    expect(cells.slice(0, 7)).toEqual(['1', 'Ann Lee', 'Acme', 'ann@acme.io', '0400', 'Sydney', '2']);
+    expect(cells.slice(0, 7)).toEqual(['1', 'Ann Lee', 'Acme', 'ann@acme.io', '0400', 'Sydney', '2 ▾'], 'the opens count is a button that shows each open');
     expect(cells[7]).withContext('a readable local time, with how long ago').toMatch(/^5 Nov 2026, 9:10\sAM\s*\S.* ago$/);
-    expect(cells.slice(8, 10)).toEqual(['—', 'Contacted']);
+    expect(cells.slice(8, 11)).toEqual(['—', '—', 'Contacted'], 'Clicks, Last clicked, Lead status');
     // Long text stays on one line; the full text shows on hover.
     const clip = pop().querySelector('tbody tr:first-child td.cm-clip span') as HTMLElement;
     expect(clip.title).toBe('Ann Lee');
@@ -153,6 +153,37 @@ describe('CampaignMetricsComponent', () => {
     (el().querySelector('.cm-search-clear') as HTMLButtonElement).click();
     http.expectOne(r => r.url.endsWith('/recipients') && !r.params.get('q')).flush({ available: true, recipients: [], hasMore: false });
   }));
+
+  it('clicks: the count in the Clicks column opens each click (date, time, link) right under that person; Last clicked is shown; opens work the same way', () => {
+    init({ report: { emails_sent_count: '2' }, canViewRecipients: true });
+    (Array.from(el().querySelectorAll('button')).find(b => b.textContent!.includes('View recipients')) as HTMLButtonElement).click();
+    http.expectOne(r => r.url.endsWith('/recipients')).flush({ available: true, hasMore: false, recipients: [
+      { email: 'kim@kimco.io', name: 'Kim', opens: 1, clicks: 3, lastOpenedAt: '2026-11-30T07:27:00Z', lastClickedAt: '2026-12-02T15:30:00Z' },
+      { email: 'bo@b.io', name: 'Bo', opens: 0, clicks: 0 }] });
+    fixture.detectChanges();
+    const counts = () => Array.from(el().querySelectorAll('.cm-count')) as HTMLButtonElement[];
+    expect(counts().map(b => b.textContent!.trim().replace(/\s*[▾▴]$/, ''))).toEqual(['1', '3'], 'only non-zero counts can be opened');
+    expect(el().querySelector('.cm-table thead')!.textContent).toContain('Last clicked');
+    counts()[1].click();
+    const req = http.expectOne(r => r.url.endsWith('/mail/campaigns/7/recipients/events'));
+    expect([req.request.params.get('email'), req.request.params.get('type')]).toEqual(['kim@kimco.io', 'clicked']);
+    req.flush({ type: 'clicked', events: [
+      { at: '2026-12-02T15:30:00Z', url: 'https://shop.example.org/offer', link: 'shop.example.org/offer', app: 'Security scanner (likely automatic)', likelyAutomatic: true },
+      { at: '2026-12-01T09:05:42Z', url: 'https://shop.example.org/offer', link: 'shop.example.org/offer', app: 'Outlook', likelyAutomatic: false },
+      { at: '2026-11-30T07:27:10Z', url: 'https://shop.example.org/offer', link: 'shop.example.org/offer', app: null, likelyAutomatic: false }] });
+    fixture.detectChanges();
+    const rows = Array.from(el().querySelectorAll('.cm-table tbody tr'));
+    expect(rows[1].classList).toContain('cm-events-row', 'directly under Kim, before Bo');
+    const items = Array.from(rows[1].querySelectorAll('li'));
+    expect(items.length).toBe(3);
+    expect(rows[1].textContent).toContain('Clicks by Kim · 3');
+    expect(items[1].textContent).toContain('shop.example.org/offer');
+    expect(items[0].textContent).toContain('may be an automatic link check');
+    expect(el().querySelector('.cm-table')).toBeTruthy('the list stays on screen');
+    counts()[1].click();
+    fixture.detectChanges();
+    expect(el().querySelector('.cm-events-row')).toBeNull('clicking the count again closes it');
+  });
 
   it('insights: devices, email apps, browsers, locations and lists, when reported; zero entries are left out', () => {
     init({ report: { emails_sent_count: '2', insights: { sentAt: '04 Nov 2026, 11:33 AM', sentTimeZone: 'IST', topic: 'Marketing',

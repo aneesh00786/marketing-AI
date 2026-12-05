@@ -678,6 +678,26 @@ async function recipientActivity(ctx, id, { activity, page = 1, q = '' } = {}) {
   return { available: true, recipients, page: p, pageSize: PAGE_SIZE, hasMore: r.hasMore };
 }
 
+const CLIENT_LABEL = { google_proxy: 'Gmail', yahoo_proxy: 'Yahoo Mail', outlook: 'Outlook', scanner: 'Security scanner (likely automatic)', unknown: null };
+
+/**
+ * Every click (or open) of one recipient of a sent campaign, newest first: when it happened, which link (clicks),
+ * and the mail app when known. Two clicks on the same link within 10 seconds are one (a double click).
+ */
+async function recipientEvents(ctx, id, { email, type = 'clicked' } = {}) {
+  if (!['clicked', 'opened'].includes(type)) throw httpError(400, 'Use type clicked or opened.', 'VALIDATION_ERROR');
+  const addr = String(email || '').trim().toLowerCase();
+  if (!addr || addr.length > 255) throw httpError(400, 'Choose a recipient.', 'VALIDATION_ERROR');
+  const row = await requireRow(ctx, id);
+  const r = await get('SELECT tracking_id FROM mail_campaign_recipients WHERE campaign_id = ? AND version = ? AND LOWER(email) = ? LIMIT 1', [row.id, row.version, addr]);
+  if (!r) throw httpError(404, 'This person is not a recipient of this campaign.', 'NOT_FOUND');
+  const events = r.tracking_id ? await all(`SELECT e.occurred_at, e.client_hint, e.detail, l.url FROM mail_events e LEFT JOIN mail_tracked_links l ON l.id = e.link_id AND l.workspace_id = e.workspace_id
+      WHERE e.workspace_id = ? AND e.tracking_id = ? AND e.event_type = ? AND e.outcome = 'applied' ORDER BY e.occurred_at DESC, e.id DESC LIMIT 500`, [ws(ctx), r.tracking_id, type]) : [];
+  const iso = v => (v instanceof Date ? v.toISOString() : (v ? new Date(String(v).replace(' ', 'T') + 'Z').toISOString() : null));
+  await audit(ctx, 'mail.campaign_recipient_events_viewed', { resourceType: 'mail_campaign', resourceId: row.id, metadata: { type, count: events.length } });
+  return { type, email: addr, events: events.map(e => ({ at: iso(e.occurred_at), url: type === 'clicked' ? (e.url || null) : null, link: type === 'clicked' ? (e.detail || e.url || null) : null, app: CLIENT_LABEL[e.client_hint] ?? null, likelyAutomatic: e.client_hint === 'scanner' })) };
+}
+
 /** Adds the matching lead's details (by email): business, contact person, phone, product and status. */
 async function withLeadDetails(workspaceId, contacts) {
   const emails = [...new Set(contacts.map(c => String(c.email || '').trim().toLowerCase()).filter(Boolean))];
@@ -705,6 +725,7 @@ async function withLeadDetails(workspaceId, contacts) {
 }
 
 module.exports = {
+  recipientEvents,
   personHistory, checkLinks,
   unsubscribeTokenOf: row => unsubToken(row), recipientHistory, unsubscribeFromCampaign, list, getOne, create, update, duplicate, remove,
   getContacts, setContactLeads, removeContacts, leadOptions, audiences, listPickOptions, validate, approve, send, refresh, recipientActivity,

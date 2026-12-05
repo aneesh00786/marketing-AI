@@ -495,6 +495,11 @@ export class ApiService {
     return this.http.get(`${this.baseUrl}/mail/campaigns/${campaignId}/recipient-history`, { params: { email, ...(phone ? { phone } : {}) } });
   }
 
+  /** Every click (or open) of one campaign recipient, with its date and time. */
+  getCampaignRecipientEvents(campaignId: number, email: string, type: 'clicked' | 'opened'): Observable<any> {
+    return this.http.get(`${this.baseUrl}/mail/campaigns/${campaignId}/recipients/events`, { params: { email, type } });
+  }
+
   getCampaignRecipients(campaignId: number, activity: string, page = 1, q = ''): Observable<any> {
     return this.http.get(`${this.baseUrl}/mail/campaigns/${campaignId}/recipients`, { params: { activity, page: String(page), ...(q.trim() ? { q: q.trim() } : {}) } });
   }
